@@ -288,7 +288,8 @@ body {
 }
 #armbar.show { visibility: visible; }
 #armbar { transition: opacity 1.2s; }
-#armbar.faded { opacity: 0; }   /* nach ein paar Sekunden ausgeblendet */
+#armbar.dim { opacity: .45; transform: translateX(-50%) scale(.8); }   /* Touch: blass, aber antippbar */
+#armbar.faded { opacity: 0; pointer-events: none; }   /* ausgeblendet: fängt auch keine Tipps mehr (sonst unsichtbare Sperr-Fläche) */
 #armbar .state { font-size: 15px; letter-spacing: .2em; white-space: nowrap; }
 #armbar .hint { font-size: 8px; letter-spacing: .15em; opacity: .75; margin-top: 1px; white-space: nowrap; }
 

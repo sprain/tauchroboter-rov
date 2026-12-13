@@ -933,8 +933,12 @@ function render() {
   $('b-photo').classList.toggle('busy', state.photoBusy);
   // Zeitcode mit Einzelbildern (30 pro Sekunde), wie auf einem Film-Monitor
   $('recosd-tc').textContent = hms(recSec) + ':' + String(Math.floor((recSec % 1) * 30)).padStart(2, '0');
-  // Nach 3 Sekunden ausblenden. Das Feld bleibt antippbar (Tipp = sperren).
-  $('armbar').classList.toggle('faded', state.armed && performance.now() - state.armedAt > ARMBAR_FADE_MS);
+  // Nach 3 Sekunden zurücknehmen:
+  //  - mit Controller: ganz ausblenden (fängt dann keine Tipps mehr; sperren mit △)
+  //  - mit Touch: nur blass und klein bleiben – es ist dann der einzige Weg zum Sperren
+  const late = state.armed && performance.now() - state.armedAt > ARMBAR_FADE_MS;
+  $('armbar').classList.toggle('faded', late && state.source !== 'TOUCH');
+  $('armbar').classList.toggle('dim', late && state.source === 'TOUCH');
   $('armhint').textContent = state.source === 'TOUCH' ? 'HALTEN ZUM FREIGEBEN' : '△ HALTEN ZUM FREIGEBEN';
   $('armbarhint').textContent = state.source === 'TOUCH' ? 'TIPPEN = SOFORT SPERREN' : '△ = SOFORT SPERREN';
 
