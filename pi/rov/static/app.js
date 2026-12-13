@@ -124,12 +124,12 @@ function beep(freqs, dur = 0.08, type = 'square', vol = 0.04) {
   }
 }
 // ----- Töne aus Dateien (selbst erzeugt) -----
-// Auslöser, Aufnahme-Start/-Stopp und Sonar sind selbst erzeugt mit
+// Auslöser und Aufnahme-Start/-Stopp sind selbst erzeugt mit
 // tools/make_sounds.py (reine Rechnung, keine fremden Tondateien) – dürfen
 // also frei weitergegeben werden. Neu erzeugen: python3 tools/make_sounds.py static/sounds
 // Die Dateien liegen in static/sounds/. Fehlt eine, gibt es beim Auslöser
 // keinen Ton, bei der Aufnahme einen einfachen Piepser (siehe SFX).
-const SAMPLES = { shutter: 'shutter.m4a', recStart: 'rec_start.m4a', recStop: 'rec_stop.m4a', sonar: 'sonar.m4a' };
+const SAMPLES = { shutter: 'shutter.m4a', recStart: 'rec_start.m4a', recStop: 'rec_stop.m4a' };
 const sampleBufs = {};
 async function loadSamples() {
   for (const [key, file] of Object.entries(SAMPLES)) {
@@ -147,25 +147,6 @@ function playSample(key, fallback, vol = 1) {
   const gain = audio.createGain(); gain.gain.value = vol;   // Lautstärke (1 = Original)
   src.connect(gain).connect(audio.destination); src.start();
 }
-
-// ----- Sonar-Ping im SCIFI-Modus -----
-// Ab und zu ein U-Boot-Sonar-Ping (selbst erzeugt, sonar.m4a), leise und in
-// unregelmässigen Abständen, solange SCIFI und TON an sind. Nicht während
-// Neustart/Ausschalten (dafür sorgt playSample).
-const SONAR_MIN_S = 12, SONAR_MAX_S = 35;   // Abstand zwischen zwei Pings (Sekunden, zufällig)
-const SONAR_VOL = 0.35;
-function scheduleSonar() {
-  const wait = (SONAR_MIN_S + Math.random() * (SONAR_MAX_S - SONAR_MIN_S)) * 1000;
-  setTimeout(() => {
-    if (state.booted && state.scifi) {
-      playSample('sonar', () => {}, SONAR_VOL);
-      // manchmal ein zweiter, leiserer Ping kurz danach – wie ein Echo
-      if (Math.random() < 0.35) setTimeout(() => playSample('sonar', () => {}, SONAR_VOL * 0.45), 1600);
-    }
-    scheduleSonar();
-  }, wait);
-}
-scheduleSonar();
 
 const SFX = {
   arm:    () => beep([523, 784, 1046], 0.09),

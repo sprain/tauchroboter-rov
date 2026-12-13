@@ -8,7 +8,7 @@ Nur Python-Standardbibliothek, keine Zusatzpakete nötig.
 Aufruf:
     python3 tools/make_sounds.py static/sounds
 
-Ergebnis: sonar.m4a, shutter.m4a, rec_start.m4a, rec_stop.m4a im angegebenen Ordner.
+Ergebnis: shutter.m4a, rec_start.m4a, rec_stop.m4a im angegebenen Ordner.
 Für .m4a braucht es «afconvert» (auf jedem Mac vorhanden). Fehlt es, bleiben die
 .wav-Dateien liegen – Safari spielt die genauso ab (dann in app.js die Endung anpassen).
 """
@@ -98,13 +98,6 @@ def write_wav(path, signal):
 
 # ----- die vier Töne --------------------------------------------------------
 
-def make_sonar():
-    """U-Boot-Sonar: heller, reiner Ping mit langem Nachklingen und Echos."""
-    ping = tone(1250, 1180, 1.6, attack=0.004, decay=0.35, vol=1.0)
-    ping = mix(ping, tone(2500, 2360, 0.8, attack=0.004, decay=0.12, vol=0.15))   # leiser Oberton für «Metall»
-    return normalize(echo(ping, delay=0.42, feedback=0.35, repeats=3) + silence(0.2), 0.7)
-
-
 def make_shutter():
     """Kamera-Auslöser: zwei mechanische Klacke (Verschluss auf, Verschluss zu)."""
     def clack(strength):
@@ -132,7 +125,7 @@ def make_rec_stop():
     return normalize(s + silence(0.1), 0.6)
 
 
-SOUNDS = {"sonar": make_sonar, "shutter": make_shutter,
+SOUNDS = {"shutter": make_shutter,
           "rec_start": make_rec_start, "rec_stop": make_rec_stop}
 
 

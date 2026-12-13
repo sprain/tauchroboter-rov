@@ -92,8 +92,8 @@ pi/
       recorder.js             Aufnahme direkt aufs iPad
       gallery.js              Galerie der iPad-Aufnahmen
       files.js                Galerie der Dateien auf dem Pi
-      sounds/                 Hintergrundmusik (mit Gemini erstellt) und Töne für Auslöser,
-                              Aufnahme und Sonar (selbst erzeugt mit tools/make_sounds.py)
+      sounds/                 Hintergrundmusik (mit Gemini erstellt) und Töne für Auslöser
+                              und Aufnahme (selbst erzeugt mit tools/make_sounds.py)
     tools/make_sounds.py    erzeugt die Töne rein rechnerisch, ohne fremde Tondateien
       manifest.webmanifest, icon.png   damit die Seite als App auf den Homescreen kann
   mediamtx/mediamtx.yml   → /usr/local/etc/mediamtx.yml
