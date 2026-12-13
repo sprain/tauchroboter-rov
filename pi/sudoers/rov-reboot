@@ -1,0 +1,9 @@
+# Erlaubt dem Benutzer @USER@, den Pi ohne Passwort neu zu starten,
+# und zwar NUR mit genau diesem einen Befehl. Gebraucht vom Knopf
+# «PI NEU STARTEN» auf der Bedienseite (server.py).
+#
+# Installiert nach: /etc/sudoers.d/rov-reboot (Rechte 0440, Besitzer root)
+# Vorlage: setup/install.sh ersetzt @USER@ durch den Benutzernamen auf dem Pi.
+# Immer mit «sudo visudo -cf <datei>» prüfen, bevor man sie installiert:
+# Eine kaputte sudoers-Datei kann sudo komplett lahmlegen.
+@USER@ ALL=(root) NOPASSWD: /usr/bin/systemctl reboot

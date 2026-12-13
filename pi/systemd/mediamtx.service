@@ -1,0 +1,23 @@
+# systemd-Dienst für MediaMTX, den Video-Server.
+#
+# MediaMTX holt das Bild direkt von der Pi-Kamera, lässt es vom Video-Chip
+# des Pi als H.264 komprimieren und liefert es per WebRTC ans iPad
+# (Port 8889, rund 0,2 Sekunden Verzögerung). Ausserdem nimmt MediaMTX auf
+# Wunsch auf die SD-Karte auf (gesteuert von server.py über die API).
+#
+# Installiert nach: /etc/systemd/system/mediamtx.service
+# Programm:         /usr/local/bin/mediamtx
+# Einstellungen:    /usr/local/etc/mediamtx.yml (siehe pi/mediamtx/mediamtx.yml)
+
+[Unit]
+Description=MediaMTX Video-Stream
+After=network.target
+
+[Service]
+ExecStart=/usr/local/bin/mediamtx /usr/local/etc/mediamtx.yml
+# Stürzt MediaMTX ab (oder wird die Kamera kurz getrennt), nach 2 s neu starten
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

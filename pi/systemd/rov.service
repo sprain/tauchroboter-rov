@@ -1,0 +1,33 @@
+# systemd-Dienst für den Steuer-Server (server.py).
+#
+# systemd ist der «Hausmeister» von Linux: Er startet beim Booten alle Dienste
+# und startet sie neu, wenn sie abstürzen. Diese Datei sagt ihm, wie unser
+# Steuer-Server gestartet wird.
+#
+# Installiert nach: /etc/systemd/system/rov.service
+#
+# Vorlage: setup/install.sh ersetzt beim Installieren @USER@ durch den
+# Benutzernamen auf dem Pi und @HOME@ durch dessen Heimordner (z.B. /home/pi).
+# Nützliche Befehle auf dem Pi:
+#   sudo systemctl restart rov     Server neu starten (z.B. nach Code-Änderung)
+#   journalctl -u rov -f           Ausgaben des Servers live mitlesen
+
+[Unit]
+Description=ROV Steuer-Server
+# Erst starten, wenn das Netzwerk bereit ist
+After=network.target
+
+[Service]
+# Läuft als normaler Benutzer, nicht als root (sicherer)
+User=@USER@
+# Arbeitsordner: hier liegen server.py, pca9685.py und der Ordner static/
+WorkingDirectory=@HOME@/rov
+# Python aus der eigenen «virtuellen Umgebung» (venv) mit aiohttp und smbus2
+ExecStart=@HOME@/rov/venv/bin/python server.py
+# Stürzt der Server ab, nach 2 Sekunden neu starten
+Restart=always
+RestartSec=2
+
+[Install]
+# Beim normalen Hochfahren automatisch starten
+WantedBy=multi-user.target

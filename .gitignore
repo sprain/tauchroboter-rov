@@ -1,0 +1,11 @@
+# Python
+venv/
+__pycache__/
+*.pyc
+
+# Laufzeitdaten auf dem Pi (gehören nicht ins Repo)
+pi/rov/settings.json
+recordings/
+photos/
+
+.DS_Store

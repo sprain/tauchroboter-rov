@@ -1,0 +1,32 @@
+# Einstellungen für MediaMTX, den Video-Server auf dem Pi.
+#
+# Installiert nach: /usr/local/etc/mediamtx.yml
+# Alles, was hier nicht steht, nimmt MediaMTX vom Werk. Wichtig davon:
+#   - WebRTC ist an, auf Port 8889. Das iPad holt das Bild unter
+#     http://rov.local:8889/cam/whep (siehe pi/rov/static/video.js).
+#   - RTSP ist an, auf Port 8554 (praktisch zum Testen mit VLC:
+#     rtsp://rov.local:8554/cam).
+
+# Nur was wir brauchen: andere Übertragungsarten ausschalten spart Rechenzeit
+rtmp: no
+hls: no
+srt: no
+
+# Kein Internet auf dem See: keine STUN-Server anfragen.
+# (STUN hilft sonst, den Weg durchs Internet zu finden. Ohne Internet
+# würde WebRTC dort nur warten und der Bildaufbau dauert viel länger.)
+webrtcICEServers2: []
+
+paths:
+  # «cam» ist der Name des Videostroms, also der Teil nach der Portnummer
+  cam:
+    source: rpiCamera          # direkt von der Pi-Kamera (Camera Module 3)
+    rpiCameraWidth: 1920       # Startwerte: 1080p mit 30 Bildern/s.
+    rpiCameraHeight: 1080      # server.py stellt beim Start die zuletzt auf
+    rpiCameraFPS: 30           # dem iPad gewählte Auflösung wieder ein
+    rpiCameraBitrate: 10000000 # 10 Mbit/s: genug für scharfe Bilder, schafft das WLAN
+
+# Steuerschnittstelle (API) für server.py: Fokus, Auflösung, Aufnahme, Foto.
+# Nur vom Pi selbst erreichbar (127.0.0.1), nicht vom WLAN aus.
+api: yes
+apiAddress: 127.0.0.1:9997

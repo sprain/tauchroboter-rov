@@ -1,0 +1,333 @@
+<!doctype html>
+<!-- Bedienseite fürs iPad, Version 2 («HUD» = Head-Up-Display wie im Cockpit).
+     Der Pi liefert sie aus (server.py), Safari führt sie aus.
+
+     Aufbau der Dateien:
+       index.html     – dieses Gerüst: welche Anzeigen es gibt und wo sie stehen
+       hud.css        – das Aussehen (Farben, Schrift, Anordnung)
+       app.js         – das Hauptprogramm: Controller, Touch, Anzeigen, Verbindung zum Pi
+       video.js       – holt das Livebild per WebRTC von MediaMTX
+       stabilizer.js  – digitale Bildstabilisierung
+
+     Anordnung: drei Zeilen untereinander, wie ein Sandwich.
+       #topbar     oben: Sticks, Antrieb, Tiefe, Wasser | Statusanzeigen
+       #view       Mitte: das Video (16:9, so gross wie möglich) mit allem, was darüber liegt
+       #bottombar  unten: Fokus | Antrieb aktiv | Knöpfe
+     Darüber nur noch: #alarm (Verbindungsverlust) und #boot (Startsequenz). -->
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<!-- Seite füllt den ganzen iPad-Bildschirm, ohne Zoom, auch unter der Notch -->
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<!-- Als App auf dem Home-Bildschirm: ohne Safari-Leisten, dunkle Statusleiste -->
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="ROV">
+<title>ROV</title>
+<!-- Beschreibung als Web-App (Name, Vollbild, Querformat) fürs «Zum Home-Bildschirm» -->
+<link rel="manifest" href="/static/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/static/icon.png">
+<link rel="stylesheet" href="/static/hud.css">
+</head>
+<body>
+
+<!-- ===== Obere Leiste =====
+     Jede «chip» zeigt einen Wert; die Klassen warn/bad färben sie gelb/rot. -->
+<header id="topbar">
+  <div class="chips">
+    <!-- Die beiden Sticks als Mini-Abbild. Gelber Rahmen = keine Eingabe (weder Controller noch Touch) -->
+    <div class="chip sticks" id="c-sticks" title="Eingabe">
+      <span class="v"><span class="stick" id="stickL"><b></b></span><span class="stick vertical" id="stickR"><b></b></span></span></div>
+    <!-- Antrieb: Balken mit Nullpunkt in der Mitte -->
+    <div class="chip bar" data-axis="surge"><span class="k">SCHUB</span><span class="v"><span class="track"><i></i></span><span class="pct">0</span></span></div>
+    <div class="chip bar" data-axis="yaw"><span class="k">DREHEN</span><span class="v"><span class="track"><i></i></span><span class="pct">0</span></span></div>
+    <div class="chip bar" data-axis="heave"><span class="k">HÖHE</span><span class="v"><span class="track"><i></i></span><span class="pct">0</span></span></div>
+    <!-- Tiefe und Wassertemperatur (warten auf den Drucksensor) -->
+    <div class="chip" id="c-depth"><span class="k">TIEFE</span><span class="v" id="v-depth">--.- M</span></div>
+    <div class="chip" id="c-water"><span class="k">WASSER</span><span class="v" id="v-water">--.- °C</span></div>
+  </div>
+  <div class="chips">
+    <!-- Antippen = Seite neu laden -->
+    <div class="chip test" id="c-test" title="Neu laden"><span class="k">MODUS</span><span class="v">TEST</span></div>
+    <div class="chip" id="c-link"><span class="k">LINK</span><span class="v" id="v-link">--</span></div>
+    <div class="chip" id="c-vid"><span class="k">VIDEO</span><span class="v" id="v-vid">--</span></div>
+    <div class="chip" id="c-temp"><span class="k">PI</span><span class="v" id="v-temp">--</span></div>
+    <div class="chip" id="c-pwr"><span class="k">STROM</span><span class="v" id="v-pwr">--</span></div>
+    <!-- Zahnrad: öffnet die Einstellungen -->
+    <button id="b-settings" title="Einstellungen" aria-label="Einstellungen">
+      <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.6">
+        <circle cx="12" cy="12" r="3.2"/>
+        <path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/>
+        <circle cx="12" cy="12" r="6.3"/>
+      </svg>
+    </button>
+  </div>
+</header>
+
+<!-- ===== Mitte: Video ===== -->
+<main id="view">
+  <div id="stage">
+    <!-- muted + playsinline + autoplay: nötig, damit Safari das Video sofort und
+         ohne Vollbild-Player abspielt -->
+    <video id="video" muted playsinline autoplay></video>
+    <div id="novideo">KEIN VIDEOSIGNAL</div>
+    <!-- Filmeffekt: Rasterlinien und dunkle Ecken (Knopf SCIFI) -->
+    <div id="fx"></div>
+    <!-- Fadenkreuz in der Bildmitte (gehört zum SCIFI-Effekt) -->
+    <div id="reticle"><i></i><i></i><i></i><i></i><b></b></div>
+    <!-- Rahmen-Ecken -->
+    <i class="corner tl"></i><i class="corner tr"></i><i class="corner bl"></i><i class="corner br"></i>
+    <!-- Aufnahme-Anzeige im Bild (nur mit SCIFI), wie bei einer Filmkamera -->
+    <div id="recosd"><span class="recdot"></span>REC<span id="recosd-tc">00:00:00:00</span></div>
+    <!-- Erscheint, solange der Antrieb freigegeben ist. Antippen = sofort sperren. -->
+    <div id="armbar">
+      <div class="state">ANTRIEB AKTIV</div>
+      <div class="hint" id="armbarhint">△ = SOFORT SPERREN</div>
+    </div>
+    <!-- Rahmen an der Stelle, auf die per Tipp scharfgestellt wird -->
+    <div id="focusmark"></div>
+    <!-- Weisser Blitz beim Fotografieren -->
+    <div id="flash"></div>
+    <!-- Pi neu starten / ausschalten: nur sichtbar, solange der Antrieb gesperrt ist
+         (unter der Warnung). Je zweimal tippen zur Sicherheit. -->
+    <div id="powerbtns">
+      <button id="b-reboot">PI NEU STARTEN</button>
+      <button id="b-off">PI AUSSCHALTEN</button>
+    </div>
+    <!-- Galerie: Vorschaubilder der iPad-Fotos/-Videos, unten im Bild -->
+    <div id="gallery"></div>
+    <!-- Kurze Meldungen -->
+    <div id="toast"></div>
+    <!-- Warnung in der Bildmitte, solange der Antrieb gesperrt ist.
+         Controller: △ 1 Sekunde halten. Touch: 1 Sekunde gedrückt halten. -->
+    <div id="arm">
+      <div class="state">ANTRIEB GESPERRT</div>
+      <div class="hint" id="armhint">△ HALTEN ZUM FREIGEBEN</div>
+    </div>
+  </div>
+
+  <!-- Touch-Sticks (nur sichtbar, wenn TOUCH eingeschaltet ist) -->
+  <div id="touch">
+    <div class="joy" id="joyL"><b></b><span>SCHUB / DREHEN</span></div>
+    <div class="joy vertical" id="joyR"><b></b><span>AUF / AB</span></div>
+  </div>
+</main>
+
+<!-- ===== Untere Leiste ===== -->
+<footer id="bottombar">
+  <!-- Fokus-Stufen. Controller: Steuerkreuz hoch/runter, ○ = AUTO. Zusätzlich: Tipp aufs Bild -->
+  <div id="focus" class="segbox">
+    <div class="seg">
+      <!-- ◎ = Fokus auf eine Stelle: leuchtet, wenn per Tipp aufs Bild scharfgestellt wurde -->
+      <button data-focus="point" title="Tippe aufs Bild, um dort scharfzustellen">◎</button>
+      <button data-focus="auto">AUTO</button>
+      <button data-focus="inf">∞</button>
+      <button data-focus="2m">2 M</button>
+      <button data-focus="1m">1 M</button>
+      <button data-focus="50cm">50 CM</button>
+    </div>
+  </div>
+
+  <!-- Aufnahme-Knopf. Controller: R1. Zeigt während der Aufnahme STOP und die Zeit,
+       sonst den freien Platz auf der SD-Karte. -->
+  <!-- Aufnahme und Foto. Unter jedem Knopf eine kleine Zeile: wohin und in welcher Qualität -->
+  <!-- Aufnahme und Foto. Die Einstellungen stehen aussen daneben:
+       links von REC (rechtsbündig), rechts von Foto (linksbündig), je zweizeilig. -->
+  <div id="capture">
+    <div class="side left" id="rec-cap"><b>PI</b><span>1080 @ 30</span></div>
+    <!-- Aufnahme. Controller: L1 -->
+    <button id="b-rec" title="Aufnahme"><span class="recdot"></span><span id="rec-label">REC</span><span id="rec-time"></span><span class="key" id="rec-key">L1</span></button>
+    <!-- Foto. Controller: R1 -->
+    <button id="b-photo" title="Foto"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.6">
+        <path d="M3 8h4l2-3h6l2 3h4v11H3z"/><circle cx="12" cy="13" r="4"/>
+      </svg><span class="key">R1</span></button>
+    <div class="side right" id="photo-cap"><b>PI</b><span>4608×2592</span></div>
+  </div>
+
+  <!-- Einstellungen. Das kleine Symbol = Taste auf dem PS4-Controller -->
+  <nav id="buttons">
+    <!-- Galerie: alle Fotos und Videos auf dem Pi -->
+    <button id="b-files" title="Galerie" aria-label="Galerie">
+      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6">
+        <rect x="3" y="3" width="7.5" height="7.5"/><rect x="13.5" y="3" width="7.5" height="7.5"/>
+        <rect x="3" y="13.5" width="7.5" height="7.5"/><rect x="13.5" y="13.5" width="7.5" height="7.5"/>
+      </svg>
+    </button>
+    <button id="b-stab"  title="Bildstabilisierung">STAB</button>
+    <button id="b-touch" title="Touch-Sticks ein/aus">TOUCH</button>
+    <button id="b-scifi" title="Filmeffekt ein/aus">SCIFI</button>
+  </nav>
+</footer>
+
+<!-- ===== Einstellungen (Overlay) =====
+     Drei Reiter. Jede Zeile: Name, «?» für die Erklärung, Knöpfe.
+     data-set = welche Einstellung, data-val = welcher Wert.
+     Controller: OPTIONS öffnet/schliesst, linker Stick wählt, ✕ bestätigt, ○ schliesst. -->
+<div id="settings">
+  <div class="panel">
+    <!-- Schliessen: Zahnrad, Tipp neben das Fenster, oder ○ / OPTIONS am Controller -->
+    <div class="head"><span>EINSTELLUNGEN</span></div>
+    <!-- Reiter. Controller: L1 / R1 = Reiter links / rechts -->
+    <div class="tabs">
+      <span class="shoulder">L1</span>
+      <button data-tab="steuerung">STEUERUNG</button>
+      <button data-tab="bild">BILD</button>
+      <button data-tab="aufnahme">AUFNAHME</button>
+      <button data-tab="allgemein">ALLGEMEIN</button>
+      <span class="shoulder">R1</span>
+    </div>
+    <div class="row" data-tab="steuerung">
+      <div class="name">LEISTUNG<button class="q" aria-label="Erklärung">?</button></div>
+      <div class="seg">
+        <button data-set="power" data-val="0.25">25 %</button>
+        <button data-set="power" data-val="0.5">50 %</button>
+        <button data-set="power" data-val="0.75">75 %</button>
+        <button data-set="power" data-val="1">100 %</button>
+      </div>
+      <div class="help">Höchstleistung, wenn der Stick ganz ausgelenkt ist. Controller: Steuerkreuz ◀ ▶ (bei geschlossenem Fenster).</div>
+    </div>
+    <div class="row" data-tab="steuerung">
+      <div class="name">FEINGEFÜHL<button class="q" aria-label="Erklärung">?</button></div>
+      <div class="seg">
+        <button data-set="expo" data-val="aus">AUS</button>
+        <button data-set="expo" data-val="mittel">MITTEL</button>
+        <button data-set="expo" data-val="stark">STARK</button>
+      </div>
+      <div class="help">Feinere Steuerung um die Stick-Mitte. Stark: halber Stick-Weg gibt nur ca. 20 % Leistung, voller Weg trotzdem 100 %.</div>
+    </div>
+    <div class="row" data-tab="bild">
+      <div class="name">VIDEO<button class="q" aria-label="Erklärung">?</button></div>
+      <div class="seg">
+        <button data-set="videoMode" data-val="720p30">720 @ 30</button>
+        <button data-set="videoMode" data-val="720p60">720 @ 60</button>
+        <button data-set="videoMode" data-val="1080p30">1080 @ 30</button>
+      </div>
+      <div class="help">Auflösung und Bilder pro Sekunde für Livebild und Aufnahme auf dem Pi. Umstellen: Bild 1–3 s weg. Nicht während der Aufnahme.</div>
+    </div>
+    <div class="row" data-tab="bild">
+      <div class="name">STABILISIERUNG-STÄRKE<button class="q" aria-label="Erklärung">?</button></div>
+      <div class="seg">
+        <button data-set="stabLevel" data-val="leicht">LEICHT</button>
+        <button data-set="stabLevel" data-val="mittel">MITTEL</button>
+        <button data-set="stabLevel" data-val="stark">STARK</button>
+        <button data-set="stabLevel" data-val="maximal">MAX</button>
+      </div>
+      <div class="help">Wie stark Wackeln ausgeglichen wird. Stärker = ruhiger, aber mehr Zoom und trägere Schwenks. Ein/aus: Knopf STAB unten oder ▢.</div>
+    </div>
+    <div class="row" data-tab="bild">
+      <div class="name">DREHEN 180°<button class="q" aria-label="Erklärung">?</button></div>
+      <div class="seg">
+        <button data-set="rot180" data-val="false">AUS</button>
+        <button data-set="rot180" data-val="true">EIN</button>
+      </div>
+      <div class="help">Für die Kamera, wenn sie kopfüber eingebaut ist. Gilt fürs Livebild, Fotos und die iPad-Aufnahme.</div>
+    </div>
+    <div class="row" data-tab="aufnahme">
+      <div class="name">SPEICHERN AUF<button class="q" aria-label="Erklärung">?</button></div>
+      <div class="seg">
+        <button data-set="recMode" data-val="pi">PI</button>
+        <button data-set="recMode" data-val="ipad">IPAD</button>
+        <button data-set="recMode" data-val="both">BEIDE</button>
+      </div>
+      <div class="help">Gilt für Video und Foto. Pi: auf die SD-Karte. iPad: so wie angezeigt (gedreht, stabilisiert), danach kurz die Frage «Sichern». Beide: beides.</div>
+    </div>
+    <div class="row" data-tab="aufnahme">
+      <div class="name">FOTO AUF DEM PI<button class="q" aria-label="Erklärung">?</button></div>
+      <div class="seg">
+        <button data-set="photoMode" data-val="schnell">SCHNELL</button>
+        <button data-set="photoMode" data-val="voll">VOLL</button>
+      </div>
+      <div class="help">Schnell: Videobild, ohne Unterbruch. Voll: 4608×2592, dafür ist das Livebild ca. 4 s weg.</div>
+    </div>
+    <div class="row" data-tab="allgemein">
+      <div class="name">TON<button class="q" aria-label="Erklärung">?</button></div>
+      <div class="seg">
+        <button data-set="sound" data-val="false">AUS</button>
+        <button data-set="sound" data-val="true">EIN</button>
+      </div>
+      <div class="help">Piepser beim Freigeben, Sperren, Aufnehmen und bei Alarm.</div>
+    </div>
+    <div class="foot"><b>L1</b>/<b>R1</b> REITER &nbsp;·&nbsp; <b>STICK</b> WÄHLEN &nbsp;·&nbsp; <b class="sym">✕</b> BESTÄTIGEN &nbsp;·&nbsp; <b class="sym">○</b> SCHLIESSEN</div>
+  </div>
+</div>
+
+<!-- ===== Galerie-Ansicht: eine Datei gross, mit Sichern / Verwerfen ===== -->
+<div id="viewer">
+  <div class="panel">
+    <div id="viewer-media"></div>
+    <div id="viewer-info"></div>
+    <div class="actions">
+      <button id="v-prev" aria-label="Vorige">◀</button>
+      <button id="v-save" class="primary">IN FOTOS SICHERN</button>
+      <button id="v-drop" class="danger">VERWERFEN</button>
+      <button id="v-close">ZURÜCK</button>
+      <button id="v-next" aria-label="Nächste">▶</button>
+    </div>
+  </div>
+</div>
+
+<!-- ===== Galerie der Dateien auf dem Pi (Knopf unten rechts) ===== -->
+<div id="files">
+  <div class="panel">
+    <div class="head"><span id="files-title">DATEIEN AUF DEM PI</span>
+      <span class="headbtns"><button id="f-delall" class="danger">ALLES LÖSCHEN</button><button id="f-close" aria-label="Schliessen">ZURÜCK</button></span></div>
+    <!-- Übersicht: Kacheln -->
+    <div id="files-grid"></div>
+    <!-- Einzelansicht -->
+    <div id="files-detail">
+      <div id="files-media"></div>
+      <div id="files-info"></div>
+      <div class="actions">
+        <button id="f-prev" aria-label="Vorige">◀</button>
+        <button id="f-save" class="primary">IN FOTOS SICHERN</button>
+        <button id="f-del" class="danger">LÖSCHEN</button>
+        <button id="f-back">ÜBERSICHT</button>
+        <button id="f-next" aria-label="Nächste">▶</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- «ROV wird gesucht»: erscheint, wenn keine Verbindung zum Pi besteht.
+     Verschwindet von selbst, sobald er wieder da ist. -->
+<div id="search">
+  <div class="sonar"><i></i><i></i><i></i><b></b></div>
+  <div class="title">ROV WIRD GESUCHT</div>
+  <div class="hint">Ist der ROV eingeschaltet?<br>Ist das iPad im WLAN des ROV?</div>
+  <div class="time" id="search-time">SUCHE SEIT 00:00:00</div>
+</div>
+
+<!-- Bildschirm beim Neustart des Pi: bleibt, bis der Pi wieder da ist, dann lädt die Seite neu -->
+<div id="rebootscreen">
+  <div class="sonar"><i></i><i></i><i></i><b></b></div>
+  <div class="title">PI STARTET NEU</div>
+  <div class="hint">Das dauert etwa eine Minute.<br>Die Bedienseite meldet sich danach von selbst.</div>
+  <div class="time" id="reboot-time">00:00:00</div>
+</div>
+
+<!-- Bildschirm beim Ausschalten des Pi (mit Countdown) -->
+<div id="offscreen">
+  <div class="logo">ROV-1</div>
+  <div id="off-title">PI WIRD AUSGESCHALTET</div>
+  <div id="off-count">NOCH 20 S – STROM NOCH NICHT TRENNEN</div>
+</div>
+
+<!-- Grosse Warnung bei Verbindungsverlust (über allem) -->
+<div id="alarm">VERBINDUNG ZUM ROV VERLOREN</div>
+
+<!-- ===== Startsequenz ===== -->
+<div id="boot">
+  <div class="logo">ROV-1</div>
+  <div class="sub">STEUERSYSTEM · V2.0</div>
+  <!-- Systemcheck: eine Zeile pro Teil, app.js füllt sie nacheinander -->
+  <div class="bpanel"><div id="bootrows"></div></div>
+  <!-- Fortschritt der Prüfungen -->
+  <div class="bprogress"><i id="bootbar"></i></div>
+  <div class="go" id="bootgo">ANTIPPEN ZUM STARTEN</div>
+</div>
+
+<!-- type="module": erlaubt import/export zwischen den JS-Dateien -->
+<script type="module" src="/static/app.js"></script>
+</body>
+</html>

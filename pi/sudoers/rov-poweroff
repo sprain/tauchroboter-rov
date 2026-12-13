@@ -1,0 +1,9 @@
+# Erlaubt dem Benutzer @USER@, den Pi ohne Passwort auszuschalten,
+# und zwar NUR mit genau diesem einen Befehl. Gebraucht vom Knopf
+# «PI AUSSCHALTEN» auf der Bedienseite (server.py, shutdown_task).
+#
+# Installiert nach: /etc/sudoers.d/rov-poweroff (Rechte 0440, Besitzer root)
+# Vorlage: setup/install.sh ersetzt @USER@ durch den Benutzernamen auf dem Pi.
+# Immer mit «sudo visudo -cf <datei>» prüfen, bevor man sie installiert:
+# Eine kaputte sudoers-Datei kann sudo komplett lahmlegen.
+@USER@ ALL=(root) NOPASSWD: /usr/bin/systemctl poweroff

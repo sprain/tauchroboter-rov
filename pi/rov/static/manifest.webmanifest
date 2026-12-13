@@ -1,0 +1,10 @@
+{
+  "name": "ROV-1 Tauchroboter",
+  "short_name": "ROV",
+  "start_url": "/",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#000000",
+  "theme_color": "#000000",
+  "icons": [{ "src": "/static/icon.png", "sizes": "512x512", "type": "image/png" }]
+}

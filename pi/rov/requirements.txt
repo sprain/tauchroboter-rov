@@ -1,0 +1,3 @@
+# Python-Bibliotheken für server.py (installiert in ~/rov/venv)
+aiohttp==3.14.5   # Webserver, WebSocket und Anfragen an die MediaMTX-API
+smbus2==0.6.1     # I2C-Verbindung zum PCA9685-Board (Motorsignale)

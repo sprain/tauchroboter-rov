@@ -1,0 +1,570 @@
+/* hud.css – Aussehen der Bedienseite.
+   Stil: Unterwasser-Cockpit aus einem Science-Fiction-Film. Türkis leuchtende
+   Linien auf Schwarz, Bernstein für «Achtung», Rot für «Gefahr».
+   Alle Farben stehen hier oben als Variablen; ändert man sie hier, ändert
+   sich die ganze Seite mit.
+
+   Anordnung: Die Seite ist ein Stapel aus drei Zeilen (Flexbox):
+     Leiste oben (so hoch wie ihr Inhalt)
+     Video-Bereich (nimmt den ganzen Rest)
+     Leiste unten (so hoch wie ihr Inhalt)
+   Das Video selbst ist 16:9 und so gross, wie es in den Video-Bereich passt.
+   Es wird nichts mehr «von Hand» ausgerechnet; der Browser verteilt den Platz. */
+
+:root {
+  --c: #5ef2ff;              /* Hauptfarbe Türkis */
+  --c-dim: rgba(94, 242, 255, .45);
+  --c-faint: rgba(94, 242, 255, .15);
+  --amber: #ffb340;          /* Achtung */
+  --red: #ff4d5e;            /* Gefahr */
+  --green: #6dffa8;          /* alles gut */
+  --glow: 0 0 6px rgba(94, 242, 255, .7);   /* Leuchten um Schrift */
+  --mono: "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+  /* Abstand zum Bildschirmrand, inkl. Statusleiste, Notch, abgerundete Ecken */
+  --pad-t: max(8px, env(safe-area-inset-top));
+  --pad-l: max(14px, env(safe-area-inset-left));
+  --pad-r: max(14px, env(safe-area-inset-right));
+  /* Unten: der Home-Balken des iPad darf etwas über der Leiste liegen */
+  --pad-b: max(8px, calc(env(safe-area-inset-bottom) - 8px));
+}
+
+* { box-sizing: border-box; }
+html { height: 100%; }
+body {
+  margin: 0; overflow: hidden;
+  /* --vh setzt app.js auf die wirklich sichtbare Höhe (window.innerHeight) */
+  height: var(--vh, 100%);
+  display: flex; flex-direction: column;     /* die drei Zeilen untereinander */
+  background: #000; color: var(--c);
+  font: 13px/1.3 var(--mono); letter-spacing: .06em;
+  -webkit-user-select: none; user-select: none;   /* kein Text-Markieren beim Tippen */
+  -webkit-tap-highlight-color: transparent;       /* kein grauer Blitz beim Antippen */
+  touch-action: none;                             /* kein Scrollen/Zoomen mit Fingern */
+}
+.label { font-size: 10px; letter-spacing: .3em; color: var(--c-dim); }
+
+/* ---------- Obere Leiste ---------- */
+#topbar {
+  flex: none;
+  padding: var(--pad-t) var(--pad-r) 5px var(--pad-l);
+  border-bottom: 1px solid var(--c-faint);
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 12px;
+  text-shadow: var(--glow);
+}
+.chips { display: flex; gap: 6px; align-items: stretch; }
+.chip {
+  border: 1px solid var(--c-dim); border-radius: 3px; padding: 3px 7px;
+  background: rgba(0, 20, 26, .55);
+}
+.chip .k { display: block; font-size: 9px; letter-spacing: .25em; color: var(--c-dim); white-space: nowrap; }
+.chip .v { font-size: 13px; white-space: nowrap; }
+/* Feste Breite für Werte, die sich laufend ändern: nichts springt hin und her */
+#v-link { display: inline-block; min-width: 6ch; }
+#v-vid  { display: inline-block; min-width: 11ch; }
+#v-temp { display: inline-block; min-width: 5ch; }
+.chip.warn { border-color: var(--amber); color: var(--amber); }
+.chip.warn .k { color: var(--amber); }
+.chip.bad  { border-color: var(--red); color: var(--red); animation: blink .8s infinite; }
+.chip.off .v { opacity: .45; }     /* Sensor fehlt noch */
+.chip.test { display: none; border-color: var(--amber); color: var(--amber); }
+.chip.test.show { display: block; cursor: pointer; }
+.chip.test:active { transform: scale(.95); }
+.chip.test .k { color: var(--amber); opacity: .7; }
+
+/* Antrieb: kleiner Balken, Nullpunkt in der Mitte */
+.bar .v { display: flex; align-items: center; gap: 6px; }
+.bar .pct { width: 30px; text-align: right; }
+.track { position: relative; display: inline-block; width: 52px; height: 8px; border: 1px solid var(--c-dim); background: rgba(0,0,0,.35); }
+.track::after { content: ""; position: absolute; left: 50%; top: -3px; bottom: -3px; width: 1px; background: var(--c); }  /* Nullstrich */
+/* Der leuchtende Balken beginnt in der Mitte und wächst nach links oder rechts.
+   app.js setzt left und width. */
+.track i { position: absolute; top: 1px; bottom: 1px; left: 50%; width: 0; background: var(--c); box-shadow: 0 0 8px var(--c); }
+/* Gesperrt: Balken nur blass als Vorschau (Motoren bekommen 0) */
+.bar.preview .track i { opacity: .35; box-shadow: none; }
+.bar.preview .pct { opacity: .45; }
+.bar.hot:not(.preview) { border-color: var(--amber); }
+.bar.hot:not(.preview) .track i { background: var(--amber); box-shadow: 0 0 8px var(--amber); }
+
+/* Mini-Sticks */
+/* Ohne Titel: Sticks senkrecht mittig, Feld so hoch wie die anderen */
+.chip.sticks { display: flex; align-items: center; }
+.chip.sticks .v { display: flex; align-items: center; gap: 6px; }
+.stick { position: relative; display: inline-block; width: 22px; height: 22px; border: 1px solid var(--c-dim); border-radius: 50%; }
+.stick.vertical { width: 10px; border-radius: 5px; margin: 0 6px; }   /* rechter Stick: nur hoch/runter */
+.stick b { position: absolute; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px; border-radius: 50%; background: var(--c); box-shadow: 0 0 6px var(--c); }
+
+/* ---------- Video-Bereich ---------- */
+/* Nimmt den Platz zwischen den Leisten. container-type: size erlaubt dem
+   Video darin, sich an Breite (cqw) UND Höhe (cqh) des Bereichs zu orientieren. */
+#view {
+  flex: 1; min-height: 0; position: relative;
+  container-type: size;
+  display: grid; place-items: center;
+}
+/* Die Bühne: genau 16:9 wie die Kamera, so gross wie möglich.
+   overflow:hidden schneidet den Zoom-Rand der Stabilisierung ab. */
+#stage {
+  position: relative; overflow: hidden; background: #021014;
+  width: min(100cqw, calc(100cqh * 16 / 9));
+  aspect-ratio: 16 / 9;
+}
+#video {
+  width: 100%; height: 100%; object-fit: cover; display: block;
+  transform-origin: 50% 50%;
+  /* transform (Drehen, Zoom, Verschieben) setzt app.js bei jedem Bild */
+}
+#novideo {
+  position: absolute; inset: 0; display: grid; place-items: center;
+  color: var(--c-dim); font-size: 18px; letter-spacing: .3em;
+  background: repeating-linear-gradient(0deg, #021014 0 3px, #031a20 3px 6px);
+}
+#novideo.hidden { display: none; }
+#novideo.notext { color: transparent; }
+
+/* Filmeffekt: feine Linien wie bei einem alten Monitor + dunkle Ecken.
+   pointer-events:none = lässt Berührungen durch. */
+#fx {
+  position: absolute; inset: 0; pointer-events: none;
+  background:
+    repeating-linear-gradient(0deg, rgba(0,0,0,.18) 0 1px, transparent 1px 3px),
+    radial-gradient(ellipse at center, transparent 55%, rgba(0,0,0,.55) 100%);
+  mix-blend-mode: multiply;
+  transition: opacity .4s;
+}
+#fx.off { opacity: 0; }   /* SCIFI-Knopf aus */
+
+/* Rahmen-Ecken */
+.corner { position: absolute; width: 34px; height: 34px; border: 0 solid var(--c); opacity: .8; filter: drop-shadow(var(--glow)); pointer-events: none; }
+.corner.tl { top: 10px; left: 10px; border-width: 2px 0 0 2px; }
+.corner.tr { top: 10px; right: 10px; border-width: 2px 2px 0 0; }
+.corner.bl { bottom: 10px; left: 10px; border-width: 0 0 2px 2px; }
+.corner.br { bottom: 10px; right: 10px; border-width: 0 2px 2px 0; }
+
+/* Fadenkreuz: vier kurze Striche mit Lücke + Punkt (aus, wenn SCIFI aus) */
+#reticle { position: absolute; left: 50%; top: 50%; width: 0; height: 0; opacity: .7; pointer-events: none; transition: opacity .4s; }
+#reticle.off { opacity: 0; }
+#reticle i { position: absolute; background: var(--c); box-shadow: var(--glow); }
+#reticle i:nth-child(1) { left: -40px; top: -1px; width: 24px; height: 2px; }
+#reticle i:nth-child(2) { left: 16px;  top: -1px; width: 24px; height: 2px; }
+#reticle i:nth-child(3) { top: -30px; left: -1px; width: 2px; height: 16px; }
+#reticle i:nth-child(4) { top: 14px;  left: -1px; width: 2px; height: 16px; }
+#reticle b { position: absolute; left: -2px; top: -2px; width: 4px; height: 4px; border-radius: 50%; background: var(--c); }
+
+/* Kurze Meldungen oben im Bild */
+#toast {
+  position: absolute; left: 50%; top: 14%; transform: translateX(-50%);
+  padding: 6px 18px; border: 1px solid var(--c); background: rgba(0, 25, 30, .8);
+  font-size: 15px; letter-spacing: .25em; text-shadow: var(--glow); white-space: nowrap;
+  opacity: 0; transition: opacity .3s; pointer-events: none;
+}
+#toast.show { opacity: 1; }
+
+/* «ANTRIEB GESPERRT» gross in der Bildmitte */
+#arm {
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  text-align: center; padding: 14px 40px; min-width: 380px; cursor: pointer;
+  color: var(--red); border: 1px solid var(--red); text-shadow: 0 0 8px var(--red);
+  background-color: rgba(30, 0, 5, .6);
+  -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px);
+  clip-path: polygon(18px 0, calc(100% - 18px) 0, 100% 50%, calc(100% - 18px) 100%, 18px 100%, 0 50%);
+  /* Hintergrund in mehreren Schichten:
+     - vier schräge rote Linien an den abgeschnittenen Ecken (clip-path schneidet
+       dort den normalen Rand weg). Jede Ecke ist ein 18 px breites, halb so hohes
+       Feld; der Farbverlauf «to bottom right» usw. verläuft genau entlang der
+       Schnittkante, und wir färben einen 1,5 px schmalen Streifen direkt daneben.
+     - der Füllbalken beim Gedrückthalten: app.js setzt --hold von 0 bis 1 */
+  --edge: transparent 50%, var(--red) 50%, var(--red) calc(50% + 1.5px), transparent calc(50% + 1.5px);
+  background-image:
+    linear-gradient(to bottom right, var(--edge)),
+    linear-gradient(to bottom left, var(--edge)),
+    linear-gradient(to top right, var(--edge)),
+    linear-gradient(to top left, var(--edge)),
+    linear-gradient(90deg, rgba(255,179,64,.45) calc(var(--hold, 0) * 100%), transparent 0);
+  background-size: 18px 50%, 18px 50%, 18px 50%, 18px 50%, 100% 100%;
+  background-position: top left, top right, bottom left, bottom right, 0 0;
+  background-repeat: no-repeat;
+  background-origin: border-box;
+  transition: opacity .3s;
+}
+#arm .state { font-size: 26px; letter-spacing: .3em; }
+#arm .hint { font-size: 10px; letter-spacing: .25em; opacity: .8; margin-top: 4px; }
+#arm.hide { opacity: 0; pointer-events: none; }
+/* «PI NEU STARTEN» und «PI AUSSCHALTEN» nebeneinander unter der Sperr-Warnung */
+#powerbtns {
+  position: absolute; left: 50%; top: calc(50% + 62px); transform: translateX(-50%);
+  display: none; gap: 10px;
+}
+#powerbtns.show { display: flex; }
+#powerbtns button {
+  height: 34px; padding: 0 18px; cursor: pointer; white-space: nowrap;
+  font: 11px var(--mono); letter-spacing: .2em; color: rgba(255, 160, 170, .9);
+  background: rgba(20, 0, 4, .6); border: 1px solid rgba(255, 77, 94, .5);
+}
+#powerbtns button.armed { color: #fff; background: var(--red); border-color: var(--red); }
+/* «ROV wird gesucht» und «PI STARTET NEU»: ruhiger Bildschirm mit Sonar-Ringen */
+#search, #rebootscreen {
+  position: fixed; inset: 0; z-index: 8; display: none; background: rgba(0, 6, 8, .94);
+  flex-direction: column; align-items: center; justify-content: center; gap: 16px; text-shadow: var(--glow); text-align: center;
+}
+#search.show, #rebootscreen.show { display: flex; }
+#search .sonar, #rebootscreen .sonar { position: relative; width: 140px; height: 140px; margin-bottom: 10px; }
+#search .sonar b, #rebootscreen .sonar b { position: absolute; left: 50%; top: 50%; width: 10px; height: 10px; margin: -5px; border-radius: 50%; background: var(--c); box-shadow: 0 0 10px var(--c); }
+/* drei Ringe, die nacheinander von der Mitte nach aussen laufen und verblassen */
+#search .sonar i, #rebootscreen .sonar i { position: absolute; inset: 0; border: 2px solid var(--c); border-radius: 50%; opacity: 0; animation: sonar 3s infinite; }
+#search .sonar i:nth-child(2), #rebootscreen .sonar i:nth-child(2) { animation-delay: 1s; }
+#search .sonar i:nth-child(3), #rebootscreen .sonar i:nth-child(3) { animation-delay: 2s; }
+@keyframes sonar { 0% { transform: scale(.1); opacity: .9; } 100% { transform: scale(1); opacity: 0; } }
+#search .title, #rebootscreen .title { font-size: 24px; letter-spacing: .35em; padding-left: .35em; }
+#search .hint, #rebootscreen .hint { font-size: 14px; line-height: 1.7; letter-spacing: .08em; color: rgba(205, 248, 255, .9); }
+#search .time, #rebootscreen .time { font-size: 11px; letter-spacing: .2em; color: var(--c-dim); margin-top: 6px; }
+
+/* Bildschirm beim Ausschalten */
+#offscreen {
+  position: fixed; inset: 0; z-index: 9; display: none; background: #000;
+  flex-direction: column; align-items: center; justify-content: center; gap: 18px; text-shadow: var(--glow);
+}
+#offscreen.show { display: flex; }
+#offscreen .logo { font-size: 40px; letter-spacing: .5em; padding-left: .5em; opacity: .5; }
+#off-title { font-size: 26px; letter-spacing: .3em; color: var(--amber); text-shadow: 0 0 10px var(--amber); animation: blink 1.4s infinite; }
+#off-count { font-size: 13px; letter-spacing: .2em; color: rgba(205, 248, 255, .9); }
+#offscreen.done #off-title { color: var(--green); text-shadow: 0 0 10px var(--green); animation: none; }
+
+/* ---------- Touch-Sticks (liegen über dem Video-Bereich) ---------- */
+#touch { position: absolute; inset: 0; display: none; pointer-events: none; }
+#touch.show { display: block; }
+.joy {
+  position: absolute; bottom: 36px; width: 170px; height: 170px;
+  border: 1px solid var(--c-dim); border-radius: 50%; pointer-events: auto;
+  background: radial-gradient(circle, rgba(94,242,255,.08), rgba(0,0,0,.25) 70%);
+}
+#joyL { left: calc(var(--pad-l) + 40px); }
+#joyR { right: calc(var(--pad-r) + 40px); }
+.joy b { position: absolute; left: 50%; top: 50%; width: 64px; height: 64px; margin: -32px; border-radius: 50%; border: 2px solid var(--c); background: rgba(94,242,255,.2); box-shadow: 0 0 14px var(--c); }
+/* Auf/Ab-Stick: senkrechte Schiene */
+.joy.vertical { background: linear-gradient(90deg, transparent 46%, rgba(94,242,255,.18) 46% 54%, transparent 54%), radial-gradient(circle, rgba(94,242,255,.06), rgba(0,0,0,.25) 70%); }
+.joy span { position: absolute; left: 0; right: 0; bottom: -18px; text-align: center; font-size: 9px; letter-spacing: .2em; color: var(--c-dim); }
+
+/* ---------- Untere Leiste ---------- */
+/* Drei Spalten: Fokus links, «ANTRIEB AKTIV» in der Mitte, Knöpfe rechts */
+#bottombar {
+  flex: none;
+  padding: 5px var(--pad-r) var(--pad-b) var(--pad-l);
+  border-top: 1px solid var(--c-faint);
+  /* 1fr | auto | 1fr: die beiden Seiten sind immer gleich breit, die Mitte (REC, Foto)
+     bleibt so genau in der Bildschirmmitte, egal wie viele Knöpfe links/rechts sind */
+  display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 16px;
+}
+
+/* Knopf-Gruppen (Fokus, Leistung): Beschriftung links daneben (spart Höhe) */
+.segbox { display: flex; align-items: center; gap: 10px; text-shadow: var(--glow); }
+.seg { display: grid; border: 1px solid var(--c-dim); }
+#focus .seg { grid-template-columns: 40px 58px 42px 42px 42px 58px; }
+#focus .seg button[data-focus="point"] { font-size: 16px; }
+/* Fokus-Rahmen an der getippten Stelle: zieht sich zusammen (gelb), wird grün, blendet aus */
+#focusmark {
+  position: absolute; width: 90px; height: 90px; margin: -45px 0 0 -45px; pointer-events: none;
+  border: 2px solid var(--amber); box-shadow: 0 0 10px rgba(255, 179, 64, .6); opacity: 0;
+}
+#focusmark.go { animation: focusmark 0.4s ease-out forwards; }
+#focusmark.done { border-color: var(--green); box-shadow: 0 0 10px rgba(109, 255, 168, .6); animation: focusdone 2.5s ease-out forwards; }
+@keyframes focusmark { 0% { transform: scale(1.6); opacity: 0; } 100% { transform: scale(1); opacity: 1; } }
+@keyframes focusdone { 0%, 60% { opacity: 1; } 100% { opacity: 0; } }
+.seg button {
+  font: 11px var(--mono); color: var(--c-dim); background: rgba(0, 20, 26, .6);
+  border: 0; border-left: 1px solid var(--c-faint); height: 40px; padding: 0; cursor: pointer;
+}
+.seg button:first-child { border-left: 0; }
+.seg button.on { color: #00161a; background: var(--c); box-shadow: 0 0 10px var(--c); }
+.seg button.busy { animation: blink .5s infinite; }
+
+/* «ANTRIEB AKTIV»: grün (gute Nachricht), an der Stelle der kurzen Meldungen
+   oben im Bild. Blendet nach ein paar Sekunden aus (app.js). */
+#armbar {
+  position: absolute; left: 50%; top: 14%; transform: translateX(-50%);
+  text-align: center; padding: 6px 22px; cursor: pointer; visibility: hidden; z-index: 2;
+  color: #002a12; background: var(--green);
+  box-shadow: 0 0 24px var(--green); animation: pulse-green 1.2s infinite;
+  clip-path: polygon(14px 0, calc(100% - 14px) 0, 100% 50%, calc(100% - 14px) 100%, 14px 100%, 0 50%);
+}
+#armbar.show { visibility: visible; }
+#armbar { transition: opacity 1.2s; }
+#armbar.faded { opacity: 0; }   /* nach ein paar Sekunden ausgeblendet */
+#armbar .state { font-size: 15px; letter-spacing: .2em; white-space: nowrap; }
+#armbar .hint { font-size: 8px; letter-spacing: .15em; opacity: .75; margin-top: 1px; white-space: nowrap; }
+
+/* Mitte der unteren Leiste: Aufnahme und Foto nebeneinander, gleich gross.
+   Die zugehörigen Einstellungen stehen aussen daneben, zweizeilig. */
+#capture { justify-self: center; display: flex; gap: 14px; align-items: center; }
+#b-rec, #b-photo {
+  width: 150px; height: 44px; padding: 0 14px; border-radius: 22px; cursor: pointer;
+  display: flex; align-items: center; justify-content: center; gap: 10px;
+  font: 14px var(--mono);
+}
+#b-rec:active, #b-photo:active { transform: scale(.97); }
+/* Kleines Tastensymbol (Controller-Taste) */
+.key { font-size: 10px; letter-spacing: .05em; border: 1px solid currentColor; border-radius: 4px; padding: 1px 5px; opacity: .8; }
+/* Einstellungen neben den Knöpfen: oben Ziel (kräftig), unten Qualität */
+#capture .side { display: flex; flex-direction: column; gap: 4px; min-width: 84px; white-space: nowrap; line-height: 1; }
+#capture .side.left { text-align: right; align-items: flex-end; }
+#capture .side.right { text-align: left; align-items: flex-start; }
+#capture .side b { font-weight: normal; font-size: 12px; letter-spacing: .2em; }
+#capture .side span { font-size: 11px; letter-spacing: .1em; color: rgba(205, 248, 255, .85); }
+#rec-cap b { color: var(--red); text-shadow: 0 0 6px rgba(255, 77, 94, .6); }
+#photo-cap b { color: var(--c); text-shadow: var(--glow); }
+
+/* Aufnahme: rot umrandet */
+#b-rec { letter-spacing: .2em; color: var(--red); background: rgba(30, 0, 5, .5); border: 1px solid var(--red); text-shadow: 0 0 6px var(--red); }
+#b-rec #rec-time { font-size: 15px; letter-spacing: .12em; }
+#b-rec #rec-time:empty { display: none; }
+.recdot { width: 12px; height: 12px; border-radius: 50%; background: var(--red); box-shadow: 0 0 8px var(--red); flex: none; }
+/* Während der Aufnahme: rot gefüllt, Punkt blinkt, Zeit statt REC */
+#b-rec.on { color: #fff; background: var(--red); box-shadow: 0 0 20px var(--red); text-shadow: none; }
+#b-rec.on .recdot { background: #fff; box-shadow: none; animation: blink 1s infinite; }
+#b-rec.busy { opacity: .5; }
+
+/* Foto: türkis umrandet */
+#b-photo { color: var(--c); background: rgba(0, 20, 26, .6); border: 1px solid var(--c-dim); filter: drop-shadow(var(--glow)); }
+#b-photo.busy { animation: blink .5s infinite; }
+
+/* Blitz: kurz weiss aufleuchten und ausblenden */
+#flash { position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; }
+#flash.go { animation: flash .45s ease-out; }
+@keyframes flash { 0% { opacity: .85; } 100% { opacity: 0; } }
+
+/* Aufnahme-Anzeige im Bild (SCIFI), oben links innerhalb der Rahmen-Ecken */
+#recosd {
+  position: absolute; top: 22px; left: 26px; display: none; align-items: center; gap: 8px;
+  font-size: 15px; letter-spacing: .25em; color: var(--red); text-shadow: 0 0 6px var(--red), 0 0 2px #000;
+  pointer-events: none;
+}
+#recosd.show { display: flex; }
+#recosd .recdot { animation: blink 1s infinite; }
+#recosd-tc { color: #fff; letter-spacing: .12em; margin-left: 6px; text-shadow: 0 0 4px #000; }
+
+/* Sichern-Leiste nach einer iPad-Aufnahme (oben mittig im Bild) */
+/* Galerie-Leiste unten im Bild: Vorschaubilder der iPad-Fotos/-Videos */
+#gallery {
+  position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%);
+  display: none; gap: 6px; padding: 6px; max-width: 80%; overflow-x: auto;
+  background: rgba(0, 16, 20, .75); border: 1px solid var(--c-dim); z-index: 3;
+}
+#gallery.show { display: flex; }
+#gallery .thumb {
+  position: relative; flex: none; width: 80px; height: 45px; padding: 0; cursor: pointer;
+  border: 1px solid var(--c-faint); background: #000; overflow: hidden;
+}
+#gallery .thumb.on { border-color: var(--c); box-shadow: 0 0 8px var(--c); }
+#gallery .thumb img, #gallery .thumb video { width: 100%; height: 100%; object-fit: cover; display: block; }
+#gallery .thumb span { position: absolute; left: 4px; bottom: 2px; font-size: 11px; color: #fff; text-shadow: 0 0 3px #000; }
+
+/* Galerie-Ansicht: abgedunkelt, Datei gross, Knöpfe darunter */
+#viewer {
+  position: fixed; inset: 0; z-index: 4; display: none; place-items: center;
+  background: rgba(0, 0, 0, .75); -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px);
+}
+#viewer.show { display: grid; }
+#viewer .panel { width: min(900px, 94vw); padding: 14px; border: 1px solid var(--c-dim); background: rgba(0, 16, 20, .92); }
+#viewer-media { aspect-ratio: 16 / 9; background: #000; display: grid; place-items: center; }
+#viewer-media img, #viewer-media video { max-width: 100%; max-height: 100%; display: block; }
+#viewer-info { font-size: 11px; letter-spacing: .12em; color: rgba(205, 248, 255, .9); margin: 10px 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#viewer .actions { display: flex; gap: 8px; }
+#viewer .actions button {
+  height: 44px; padding: 0 16px; font: 12px var(--mono); letter-spacing: .15em; cursor: pointer;
+  color: var(--c); background: rgba(0, 20, 26, .6); border: 1px solid var(--c-dim);
+}
+#viewer .actions .primary { flex: 1; color: #00161a; background: var(--c); border-color: var(--c); }
+#viewer .actions .danger { color: var(--red); border-color: var(--red); }
+#viewer .actions button:disabled { opacity: .3; }
+
+/* Einstellungs-Knöpfe in einer Reihe */
+#buttons { justify-self: end; display: flex; gap: 6px; }
+#buttons button {
+  font: 12px var(--mono); letter-spacing: .1em; color: var(--c-dim); width: 58px;
+  height: 40px; border: 1px solid var(--c-dim); border-radius: 3px;
+  background: rgba(0, 20, 26, .6); cursor: pointer; padding: 0;
+}
+#buttons button small { display: block; font-size: 9px; opacity: .7; margin-top: 1px; }
+#buttons button.on { color: #00161a; background: var(--c); border-color: var(--c); box-shadow: 0 0 12px var(--c); }
+#buttons button:active { transform: scale(.95); }
+
+/* ---------- Zahnrad-Knopf oben rechts ---------- */
+/* Nur das Symbol, ohne Kasten und Hintergrund */
+#b-settings {
+  width: 40px; align-self: stretch; display: grid; place-items: center;
+  color: var(--c); background: none; border: 0;
+  cursor: pointer; padding: 0; filter: drop-shadow(var(--glow));
+}
+#b-settings svg { width: 26px; height: 26px; transition: transform .4s; }
+#b-settings.on svg { transform: rotate(45deg); }   /* offen: Zahnrad dreht sich ein Stück */
+
+/* ---------- Einstellungs-Fenster ---------- */
+/* Dunkelt alles ab und zeigt in der Mitte eine Tafel */
+#settings {
+  position: fixed; inset: 0; z-index: 4; display: none; place-items: center;
+  background: rgba(0, 0, 0, .55); -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px);
+}
+#settings.show { display: grid; }
+#settings .panel {
+  width: min(620px, 94vw); padding: 18px 22px 8px;
+  border: 1px solid var(--c-dim);
+  /* Die schrägen Ecken schneidet clip-path ab – samt Rand. Darum malen wir
+     dort je eine schräge Linie in Randfarbe (zwei Farbverläufe in den Ecken),
+     darunter die normale dunkle Fläche. */
+  background:
+    linear-gradient(to bottom left, transparent 50%, var(--c-dim) 50%, var(--c-dim) calc(50% + 1.5px), transparent calc(50% + 1.5px)) top right / 18px 18px no-repeat,
+    linear-gradient(to top right, transparent 50%, var(--c-dim) 50%, var(--c-dim) calc(50% + 1.5px), transparent calc(50% + 1.5px)) bottom left / 18px 18px no-repeat,
+    rgba(0, 16, 20, .92);
+  background-origin: border-box;
+  box-shadow: 0 0 30px rgba(94, 242, 255, .15); text-shadow: var(--glow);
+  clip-path: polygon(0 0, calc(100% - 18px) 0, 100% 18px, 100% 100%, 18px 100%, 0 calc(100% - 18px));
+}
+#settings .head { display: flex; justify-content: space-between; align-items: center; letter-spacing: .3em; font-size: 15px; margin-bottom: 10px; }
+#settings-close { font: 18px var(--mono); color: var(--c); background: none; border: 1px solid var(--c-dim); width: 40px; height: 40px; cursor: pointer; }
+/* Reiter */
+#settings .tabs { display: flex; gap: 0; border-bottom: 1px solid var(--c-dim); margin-bottom: 4px; }
+#settings .tabs button {
+  flex: 1; font: 12px var(--mono); letter-spacing: .25em; height: 40px; cursor: pointer;
+  color: var(--c-dim); background: none; border: 0; border-bottom: 2px solid transparent;
+}
+#settings .tabs button.on { color: var(--c); border-bottom-color: var(--c); text-shadow: var(--glow); }
+/* Hinweis auf die Schultertasten links und rechts der Reiter */
+#settings .tabs .shoulder { align-self: center; font-size: 10px; letter-spacing: .1em; color: var(--c-dim); border: 1px solid var(--c-dim); border-radius: 4px; padding: 2px 6px; }
+/* Zeilen: Name links, Knöpfe rechts, Erklärung darunter (nur nach «?») */
+#settings .row {
+  display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 6px 16px;
+  padding: 12px 8px; border-top: 1px solid var(--c-faint);
+}
+#settings .row:first-of-type { border-top: 0; }
+#settings .row.hidden { display: none; }
+#settings .row.sel { background: rgba(94, 242, 255, .07); box-shadow: inset 3px 0 0 var(--c); }   /* Controller-Auswahl */
+#settings .name { letter-spacing: .2em; font-size: 13px; display: flex; align-items: center; gap: 10px; }
+#settings .q {
+  width: 22px; height: 22px; border-radius: 50%; border: 1px solid var(--c-dim); background: none;
+  color: var(--c-dim); font: 11px var(--mono); cursor: pointer; padding: 0;
+}
+#settings .row.open .q { color: #00161a; background: var(--c); }
+/* Erklärtext: gut lesbar (grösser, fast weiss) */
+/* Erklärtext: gleiche Maschinenschrift wie der Rest, aber gross und hell genug zum Lesen */
+#settings .help { grid-column: 1 / -1; display: none; font: 13px/1.55 var(--mono); letter-spacing: .02em; color: rgba(205, 248, 255, .92); text-shadow: 0 0 4px rgba(94, 242, 255, .35); padding: 4px 0 2px; }
+#settings .row.open .help { display: block; }
+#settings .seg { grid-auto-flow: column; grid-auto-columns: minmax(64px, auto); flex: none; }
+#settings .seg button { padding: 0 10px; }
+/* Controller-Cursor: der Wert, den ✕ übernehmen würde */
+#settings .seg button.cursor { outline: 2px solid var(--amber); outline-offset: -2px; }
+/* Fusszeile mit der Controller-Bedienung: gut lesbar, Tasten hervorgehoben */
+#settings .foot { font-size: 11px; letter-spacing: .12em; color: rgba(205, 248, 255, .92); text-align: center; padding: 12px 0 6px; border-top: 1px solid var(--c-faint); }
+#settings .foot b { color: var(--c); font-weight: normal; }
+#settings .foot b.sym { font-size: 15px; vertical-align: -1px; }
+
+/* ---------- Galerie der Dateien auf dem Pi ---------- */
+#b-files { display: grid; place-items: center; color: var(--c); }
+#files {
+  position: fixed; inset: 0; z-index: 4; display: none; place-items: center;
+  background: rgba(0, 0, 0, .75); -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px);
+}
+#files.show { display: grid; }
+#files .panel {
+  width: min(980px, 94vw); max-height: 90vh; display: flex; flex-direction: column;
+  padding: 14px 16px; border: 1px solid var(--c-dim); background: rgba(0, 16, 20, .94); text-shadow: var(--glow);
+}
+#files .head { display: flex; justify-content: space-between; align-items: center; letter-spacing: .2em; font-size: 13px; margin-bottom: 12px; }
+#f-close, #files .actions button {
+  height: 40px; padding: 0 16px; font: 12px var(--mono); letter-spacing: .15em; cursor: pointer;
+  color: var(--c); background: rgba(0, 20, 26, .6); border: 1px solid var(--c-dim);
+}
+/* Übersicht: Kacheln in einem Raster, scrollbar */
+#files-grid {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); grid-auto-rows: max-content;
+  align-content: start; gap: 8px; overflow-y: auto; flex: 1; min-height: 0; -webkit-overflow-scrolling: touch;
+}
+/* Kachel im Format 16:9 (über padding-bottom, das klappt in jedem Browser zuverlässig) */
+#files-grid .tile { position: relative; height: 0; padding: 0 0 56.25%; border: 1px solid var(--c-faint); background: #021014; cursor: pointer; overflow: hidden; }
+#files-grid .tile img, #files-grid .tile video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
+#files-grid .tile .cap {
+  position: absolute; left: 0; right: 0; bottom: 0; padding: 3px 6px; font-size: 10px; letter-spacing: .08em;
+  color: #fff; background: linear-gradient(transparent, rgba(0, 0, 0, .8)); text-align: left;
+}
+#files-grid .empty { grid-column: 1 / -1; padding: 40px; text-align: center; color: var(--c-dim); letter-spacing: .2em; }
+/* Einzelansicht */
+#files-detail { display: none; }
+#files.detail #files-grid { display: none; }
+#files.detail #files-detail { display: block; }
+#files-media { aspect-ratio: 16 / 9; max-height: 62vh; background: #000; display: grid; place-items: center; }
+#files-media img, #files-media video { max-width: 100%; max-height: 62vh; display: block; }
+#files-info { font-size: 11px; letter-spacing: .1em; color: rgba(205, 248, 255, .9); margin: 10px 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#files .actions { display: flex; gap: 8px; }
+#files .actions .primary { flex: 1; color: #00161a; background: var(--c); border-color: var(--c); }
+#files .actions .primary:disabled { opacity: .5; }
+#files .actions .danger { color: var(--red); border-color: var(--red); }
+#files .actions .danger.armed { color: #fff; background: var(--red); }
+#files .headbtns { display: flex; gap: 8px; }
+#f-delall { height: 40px; padding: 0 16px; font: 12px var(--mono); letter-spacing: .15em; cursor: pointer; color: var(--red); background: rgba(30, 0, 5, .5); border: 1px solid var(--red); }
+#f-delall.armed { color: #fff; background: var(--red); }
+/* Löschen-Knopf nur in der Übersicht */
+#files.detail #f-delall { display: none; }
+#files .actions button:disabled { opacity: .3; }
+
+/* ---------- Alarm bei Verbindungsverlust ---------- */
+#alarm {
+  position: fixed; inset: 0; z-index: 5; display: none; place-items: center; pointer-events: none;
+  font-size: 26px; letter-spacing: .3em; color: var(--red); text-shadow: 0 0 10px var(--red);
+  box-shadow: inset 0 0 0 4px var(--red), inset 0 0 80px rgba(255, 0, 30, .35);
+  animation: blink 1s infinite;
+}
+#alarm.show { display: grid; }
+
+/* ---------- Startsequenz ---------- */
+#boot {
+  position: fixed; inset: 0; z-index: 10; background: #000;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  transition: opacity .8s;
+}
+#boot.gone { opacity: 0; pointer-events: none; }
+#boot .logo { font-size: 46px; letter-spacing: .5em; text-shadow: 0 0 18px var(--c); margin-bottom: 18px; padding-left: .5em; }
+#boot .sub { font-size: 11px; letter-spacing: .4em; color: var(--c-dim); margin: -8px 0 26px; padding-left: .4em; }
+/* Tafel mit den Prüfungen, abgeschrägte Ecken wie die Einstellungen */
+#boot .bpanel {
+  width: min(560px, 90vw); min-height: 262px; padding: 10px 20px;
+  border: 1px solid var(--c-dim);
+  /* Randlinie auch an den abgeschrägten Ecken (wie bei den Einstellungen) */
+  background:
+    linear-gradient(to bottom left, transparent 50%, var(--c-dim) 50%, var(--c-dim) calc(50% + 1.5px), transparent calc(50% + 1.5px)) top right / 16px 16px no-repeat,
+    linear-gradient(to top right, transparent 50%, var(--c-dim) 50%, var(--c-dim) calc(50% + 1.5px), transparent calc(50% + 1.5px)) bottom left / 16px 16px no-repeat,
+    rgba(0, 16, 20, .7);
+  background-origin: border-box;
+  clip-path: polygon(0 0, calc(100% - 16px) 0, 100% 16px, 100% 100%, 16px 100%, 0 calc(100% - 16px));
+}
+/* eine Zeile: Name | Detail | Status */
+#boot .brow {
+  display: grid; grid-template-columns: 1fr auto 150px; align-items: center; gap: 16px;
+  padding: 12px 2px; border-bottom: 1px solid var(--c-faint);
+  opacity: 0; transform: translateX(-8px); transition: opacity .3s, transform .3s;
+}
+#boot .brow.in { opacity: 1; transform: none; }
+#boot .brow:last-child { border-bottom: 0; }
+#boot .bname { font-size: 13px; letter-spacing: .25em; text-shadow: var(--glow); }
+#boot .bdetail { font-size: 11px; letter-spacing: .1em; color: rgba(205, 248, 255, .75); text-align: right; }
+#boot .bstat { justify-self: end; min-width: 140px; white-space: nowrap; text-align: center; padding: 4px 8px; font-size: 11px; letter-spacing: .18em; border: 1px solid; }
+#boot .bstat.run  { color: var(--c-dim); border-color: var(--c-faint); animation: blink .8s infinite; }
+#boot .bstat.ok   { color: #002a12; background: var(--green); border-color: var(--green); box-shadow: 0 0 10px rgba(109, 255, 168, .5); }
+#boot .bstat.warn { color: var(--amber); border-color: var(--amber); }
+#boot .bstat.bad  { color: var(--red); border-color: var(--red); text-shadow: 0 0 6px var(--red); }
+/* Fortschrittsbalken unter der Tafel */
+#boot .bprogress { width: min(560px, 90vw); height: 3px; margin-top: 14px; background: var(--c-faint); }
+#boot .bprogress i { display: block; height: 100%; width: 0; background: var(--c); box-shadow: 0 0 8px var(--c); transition: width .4s; }
+#boot .go { margin-top: 26px; font-size: 14px; letter-spacing: .4em; animation: blink 1.4s infinite; opacity: 0; }
+#boot .go.show { opacity: 1; }
+
+/* ---------- Animationen ---------- */
+@keyframes blink { 50% { opacity: .35; } }
+@keyframes pulse { 50% { box-shadow: 0 0 6px var(--amber); } }
+@keyframes pulse-green { 50% { box-shadow: 0 0 6px var(--green); } }
+
+/* Schmaler Bildschirm (iPad hochkant): Leisten dürfen umbrechen */
+@media (max-width: 1000px) {
+  #topbar, #topbar .chips { flex-wrap: wrap; }
+  #bottombar { grid-template-columns: 1fr 1fr; }
+  #armbar { grid-column: 1 / -1; grid-row: 1; }
+  #arm { min-width: 0; padding: 12px 24px; }
+  .segbox .label { display: none; }
+}
