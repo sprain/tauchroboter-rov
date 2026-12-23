@@ -82,6 +82,7 @@ const state = {
   uploading: 0,                          // wie viele Dateien gerade zum Pi unterwegs sind
   photoMode: store.get('photoMode', 'voll'),   // 'schnell' (1080p vom iPad) oder 'voll' (4608×2592 vom Pi)
   photoBusy: false,                      // Pi macht gerade ein Foto
+  throttle: null,                        // Drosselung (kommt vom Pi): 'tisch', 'see' oder 'voll'
   videoMode: null, videoBusy: false,     // Video-Auflösung (kommt vom Pi) / wird umgestellt
   recStart: 0,                           // Startzeitpunkt der Aufnahme (für die Uhr)
   axes: { surge: 0, yaw: 0, heave: 0 },  // was an den Pi geht (-1..+1)
@@ -213,6 +214,7 @@ function connect() {
       state.telemetry = msg;
       if (!state.focusBusy && msg.focus) state.focus = msg.focus;
       if (!state.videoBusy) state.videoMode = msg.video;
+      if (msg.throttle) state.throttle = msg.throttle;
       // Aufnahme-Zustand vom Pi übernehmen (stimmt auch nach Neuladen der Seite)
       if (!state.recBusy) {
         state.recording = !!msg.recording;
@@ -228,6 +230,10 @@ function connect() {
     if (msg.type === 'reboot') onRebootReply(msg);
     if (msg.type === 'photo') onPhotoReply(msg);
     if (msg.type === 'video') onVideoReply(msg);
+    if (msg.type === 'throttle') {
+      if (msg.ok) { state.throttle = msg.throttle; toast('DROSSELUNG: ' + msg.throttle.toUpperCase()); }
+      else { toast(msg.error === 'antrieb aktiv' ? 'ERST ANTRIEB SPERREN' : 'DROSSELUNG FEHLER'); SFX.alarm(); }
+    }
   };
   ws.onclose = () => {
     if (state.armed) disarm('VERBINDUNG WEG');   // Sicherheit: sofort sperren
@@ -605,7 +611,13 @@ $('c-test').onclick = () => { disarm(); location.reload(); };
 // Ein Tipp speichert den Wert und wendet ihn sofort an.
 function applySetting(key, val) {
   if (key === 'power') return setPower(+val);
-  if (key === 'videoMode') return setVideoMode(val);   // wird auf dem Pi gespeichert, nicht im iPad
+  if (key === 'videoMode') return setVideoMode(val);
+  // Drosselung: gilt auf dem Pi (der prüft auch, dass kein Motor läuft)
+  if (key === 'throttle') {
+    if (state.armed) { toast('ERST ANTRIEB SPERREN'); SFX.alarm(); return; }
+    if (!linkAlive()) { toast('KEINE VERBINDUNG'); return; }
+    SFX.click(); send({ throttle: val }); return;
+  }   // wird auf dem Pi gespeichert, nicht im iPad
   // Ein/Aus-Zeilen: nur umschalten, wenn sich etwas ändert (nutzt die bekannten Funktionen)
   const toggles = { rot180: toggleRot, scifi: toggleScifi, sound: toggleSound, touch: toggleTouch };
   if (toggles[key]) { if (String(state[key]) !== val) toggles[key](); return; }

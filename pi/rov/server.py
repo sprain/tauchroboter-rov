@@ -48,7 +48,12 @@ from pca9685 import PCA9685   # unser Treiber aus pca9685.py
 
 # --- Einstellungen -------------------------------------------------------
 NEUTRAL_US = 1500     # Motor steht
-MAX_DELTA_US = 200    # Tischtest: nur 1300-1700 µs. Später bis 400.
+# Drosselung: wie weit der Stick am Anschlag von «Stopp» (1500 µs) weg darf.
+# Der Regler versteht 1000 (voll rückwärts) bis 2000 (voll vorwärts).
+# Einstellbar in der Bedienseite (Einstellungen > Steuerung > Drosselung),
+# aber nur bei gesperrtem Antrieb. Nach jedem Start des Servers gilt «tisch».
+THROTTLE_STEPS = {"tisch": 200, "see": 350, "voll": 500}   # ± µs: 1300–1700 / 1150–1850 / 1000–2000
+throttle = "tisch"
                       # = wie weit von 1500 weg der Stick maximal geht (halbe Leistung)
 FAILSAFE_S = 0.5      # so lange ohne Befehl -> alles aus
 MOTORS = {"m1": 0}    # Name -> Kanal auf dem PCA9685. Später m1..m4.
@@ -81,6 +86,7 @@ REC_SETTINGS = {
 mimetypes.add_type("application/manifest+json", ".webmanifest")
 
 HERE = pathlib.Path(__file__).parent   # Ordner, in dem server.py liegt (~/rov)
+last_nonzero = 0.0    # Zeitpunkt des letzten Befehls, bei dem ein Motor laufen sollte
 last_cmd = 0.0        # Zeitpunkt des letzten Befehls vom iPad (0 = noch nie)
 focus = "auto"        # aktuelle Fokus-Stufe (Schlüssel aus FOCUS_PRESETS)
 focus_busy = False    # True, solange gerade umgestellt wird
@@ -131,9 +137,10 @@ except OSError:
 
 
 def to_us(x):
-    """Stick-Wert -1..+1 in Pulsbreite umrechnen: -1 -> 1300, 0 -> 1500, +1 -> 1700."""
+    """Stick-Wert -1..+1 in Pulsbreite umrechnen. Bei Drosselung «tisch»:
+    -1 -> 1300, 0 -> 1500, +1 -> 1700."""
     x = max(-1.0, min(1.0, float(x)))   # Ausreisser abschneiden, falls etwas Falsches kommt
-    return int(NEUTRAL_US + x * MAX_DELTA_US)
+    return int(NEUTRAL_US + x * THROTTLE_STEPS[throttle])
 
 
 def all_neutral():
@@ -260,6 +267,7 @@ async def telemetry_loop(ws):
             "dry_run": isinstance(pwm, DryRun),     # True = kein PWM-Board dran
             "uptime": int(time.monotonic() - START_TIME),   # Sekunden seit Serverstart
             "focus": focus,                         # aktuelle Fokus-Stufe
+            "throttle": throttle,                   # aktuelle Drosselung
             # Aufnahme: läuft sie, seit wie vielen Sekunden, wie viel Platz frei
             "recording": rec_started is not None,
             "rec_seconds": int(time.monotonic() - rec_started) if rec_started else 0,
@@ -389,7 +397,7 @@ async def index(request):
 
 async def ws_handler(request):
     """Dauerverbindung zum iPad. Läuft, solange die Bedienseite offen ist."""
-    global last_cmd
+    global last_cmd, last_nonzero, throttle
     # heartbeat=2: alle 2 s ein Lebenszeichen; antwortet das iPad nicht, wird getrennt
     ws = web.WebSocketResponse(heartbeat=2)
     await ws.prepare(request)
@@ -427,6 +435,19 @@ async def ws_handler(request):
                 asyncio.create_task(record_task(ws, bool(data["record"])))
 
             # Foto in voller Auflösung
+            # Drosselung ändern – nur, wenn seit 1 s kein Motor laufen sollte
+            # (die Bedienseite schickt es ohnehin nur bei gesperrtem Antrieb)
+            if "throttle" in data:
+                want = data["throttle"]
+                if want not in THROTTLE_STEPS:
+                    await ws.send_json({"type": "throttle", "ok": False, "error": "unbekannte Stufe"})
+                elif time.monotonic() - last_nonzero < 1.0:
+                    await ws.send_json({"type": "throttle", "ok": False, "error": "antrieb aktiv"})
+                else:
+                    throttle = want
+                    print(f"Drosselung: {throttle} (±{THROTTLE_STEPS[throttle]} µs)", flush=True)
+                    await ws.send_json({"type": "throttle", "ok": True, "throttle": throttle})
+
             if "video" in data:
                 asyncio.create_task(video_task(ws, data["video"]))
 
@@ -441,6 +462,8 @@ async def ws_handler(request):
                 if name in data:
                     pwm.set_us(ch, to_us(data[name]))   # Wert ans Board
                     got_motor = True
+                    if abs(float(data[name])) > 0.001:
+                        last_nonzero = time.monotonic()
             if got_motor:
                 last_cmd = time.monotonic()        # Totmann: "iPad lebt noch"
     finally:
