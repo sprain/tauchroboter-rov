@@ -81,7 +81,7 @@ Falls `rov.local` mal nicht gefunden wird: `http://192.168.8.10:8080` nehmen.
 pi/
   rov/                    → kommt auf dem Pi nach ~/rov
     server.py               Steuer-Server: Webseite, Fokus, Aufnahme, Fotos, Galerie
-    pca9685.py              Treiber für das PWM-Board der Motoren (folgt)
+    pca9685.py              Treiber für das PWM-Board der Motoren
     requirements.txt        Python-Bibliotheken (aiohttp, smbus2)
     static/                 Bedienseite fürs iPad
       index.html              Aufbau der Seite
@@ -95,6 +95,7 @@ pi/
       sounds/                 Hintergrundmusik (mit Gemini erstellt) und Töne für Auslöser
                               und Aufnahme (selbst erzeugt mit tools/make_sounds.py)
     tools/make_sounds.py    erzeugt die Töne rein rechnerisch, ohne fremde Tondateien
+    tools/pwm_measure.py    misst das Motorsignal nach (Takt des PWM-Boards einmessen)
       manifest.webmanifest, icon.png   damit die Seite als App auf den Homescreen kann
   mediamtx/mediamtx.yml   → /usr/local/etc/mediamtx.yml
   systemd/*.service       → /etc/systemd/system/ (Autostart der beiden Dienste)
