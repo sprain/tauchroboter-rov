@@ -8,11 +8,11 @@
 //
 // Belegung PS4-Controller (Safari, «Standard-Layout»):
 //   Zwei Belegungen, umschaltbar mit STICK.layout (unten):
-//   «klassisch» (gilt jetzt):
+//   «klassisch» (frühere Belegung, abgeschaltet):
 //     Linker Stick  vor/zurück   = SCHUB (vorwärts/rückwärts)
 //     Linker Stick  links/rechts = DREHEN
 //     Rechter Stick vor/zurück   = HÖHE (auf/ab), links/rechts ohne Wirkung
-//   «neu» (wird noch im Simulator verglichen):
+//   «neu» (gilt, im Simulator als «B» gewählt):
 //     Linker Stick  vor/zurück   = SCHUB, links/rechts ohne Wirkung
 //     Rechter Stick links/rechts = DREHEN, vor/zurück = HÖHE. Die kleinere Richtung
 //     wird unterdrückt, solange sie klar kleiner ist als die grössere: Wer nur
@@ -38,7 +38,7 @@ import { PiFiles } from './files.js';
 // ===== Einstellungen ======================================================
 // Kleine Ausschläge ignorieren (gleiche Regel wie im Simulator). Werte leicht änderbar:
 const STICK = {
-  layout: 'klassisch',   // 'klassisch' oder 'neu' (siehe Kopf dieser Datei)
+  layout: 'neu',         // 'neu' (gilt, Manuels Wahl im Simulator) oder 'klassisch'
   deadzone: 0.12,    // Ausschläge unter 12 % gelten als 0, darüber beginnt es wieder bei 0
   lockRatio: 0.30,   // rechter Stick: Nebenrichtung unter 30 % der Hauptrichtung = 0 …
   lockSoft: 0.20,    // … und zwischen 30 % und 50 % weich (S-Kurve) wieder eingeblendet
