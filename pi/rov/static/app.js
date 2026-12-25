@@ -347,14 +347,22 @@ for (const ev of ['pointerup', 'click']) document.addEventListener(ev, () => mot
 // leiser als «Voll». Im Aufbau «Tisch · 1» nur der Schub (dort läuft nur er).
 // «Tiefe halten» macht absichtlich keinen Ton.
 const THROTTLE_US = { tisch: 200, see: 350, voll: 500 };
+let musicDucked = false;
 function feedMotorSound() {
   if (!motorSound) return;
   const live = state.armed && linkAlive();
   const k = (THROTTLE_US[state.throttle] || 200) / 500;
   const a = state.axes, tisch = state.drive?.mode !== 'rov';
-  motorSound.set(live
+  const v = live
     ? { surge: a.surge * k, yaw: tisch ? 0 : a.yaw * k, heave: tisch ? 0 : a.heave * k }
-    : { surge: 0, yaw: 0, heave: 0 });
+    : { surge: 0, yaw: 0, heave: 0 };
+  motorSound.set(v);
+  // Musik (SciFi-Schleife) leiser, solange ein Motorton klingt, danach sanft zurück
+  const busy = state.motorSound && state.sound && Math.max(Math.abs(v.surge), Math.abs(v.yaw), Math.abs(v.heave)) > 0.02;
+  if (busy !== musicDucked && musicDuck) {
+    musicDucked = busy;
+    musicDuck.gain.setTargetAtTime(busy ? MUSIC_DUCK : 1, audio.currentTime, busy ? 0.15 : 0.8);
+  }
 }
 
 // Fokus: Wunsch an den Pi schicken. Die Antwort kommt in onFocusReply().
@@ -1204,6 +1212,9 @@ const MUSIC_VOL = 0.8, MUSIC_LOOP_VOL = 0.5;   // Lautstärken (Schleife leiser,
 let musicData = fetch('/static/sounds/music.mp3').then((r) => r.arrayBuffer()).catch(() => null);   // schon mal laden
 let musicBuf = null;           // fertig dekodierter Track
 let music = null;              // { src, gain, loop } – was gerade läuft
+// Gemeinsamer «Leiser-Regler» für die Musik: senkt sie, solange ein Motorton klingt
+let musicDuck = null;
+const MUSIC_DUCK = 0.3;        // Musik auf 30 % während Motorton
 
 async function getMusic() {
   if (musicBuf || !audio) return musicBuf;
@@ -1229,7 +1240,8 @@ async function playMusic(loop) {
   const src = audio.createBufferSource();
   src.buffer = buf; src.loop = loop;
   const gain = audio.createGain();
-  src.connect(gain).connect(audio.destination);
+  if (!musicDuck) { musicDuck = audio.createGain(); musicDuck.connect(audio.destination); }
+  src.connect(gain).connect(musicDuck);
   const t = audio.currentTime;
   if (loop) {
     // sanft einblenden, dann endlos
