@@ -7,9 +7,12 @@
 //   4. Alle Anzeigen (HUD) laufend aktualisieren.
 //
 // Belegung PS4-Controller (Safari, «Standard-Layout»):
-//   Linker Stick  vor/zurück  = SCHUB (vorwärts/rückwärts)
-//   Linker Stick  links/rechts = DREHEN
-//   Rechter Stick vor/zurück  = HÖHE (auf/ab)
+//   Linker Stick  vor/zurück   = SCHUB (vorwärts/rückwärts), links/rechts ohne Wirkung
+//   Rechter Stick links/rechts = DREHEN
+//   Rechter Stick vor/zurück   = HÖHE (auf/ab)
+//   Kleine Ausschläge zählen nicht (siehe STICK unten). Am rechten Stick wird die
+//   kleinere Richtung unterdrückt, solange sie klar kleiner ist als die grössere:
+//   Wer nur dreht, taucht nicht aus Versehen. Schräg gedrückt geht beides zugleich.
 //   △ Dreieck = Antrieb: 1 Sekunde HALTEN = freigeben, kurz drücken = sofort sperren
 //   OPTIONS   = Einstellungen öffnen/schliessen. Darin: linker Stick (oder
 //               Steuerkreuz) wählt, ✕ bestätigt, L1/R1 wechselt den Reiter,
@@ -28,7 +31,12 @@ import { Gallery } from './gallery.js';
 import { PiFiles } from './files.js';
 
 // ===== Einstellungen ======================================================
-const DEADZONE = 0.08;        // Stick-Ausschläge unter 8 % gelten als 0
+// Kleine Ausschläge ignorieren (gleiche Regel wie im Simulator). Werte leicht änderbar:
+const STICK = {
+  deadzone: 0.12,    // Ausschläge unter 12 % gelten als 0, darüber beginnt es wieder bei 0
+  lockRatio: 0.35,   // rechter Stick: Nebenrichtung unter 35 % der Hauptrichtung = 0 …
+  lockSoft: 0.15,    // … und zwischen 35 % und 50 % weich wieder eingeblendet
+};
 // Feingefühl der Sticks («Expo», 0..1). 0 = Stick-Weg und Leistung wachsen
 // gleichmässig. Je grösser, desto feiner lässt sich um die Mitte herum steuern:
 // Bei 0.5 gibt der Stick auf halbem Weg nur ca. 31 % statt 50 %, bei 0.8 ca. 20 %
@@ -767,9 +775,9 @@ function readPad() {
   if (state.booted) armButton(pressed[BTN.TRIANGLE], prevButtons[BTN.TRIANGLE]);
   if (state.booted && state.settingsOpen) stickNav(pad.axes[0] || 0, pad.axes[1] || 0);
   prevButtons = pressed;
-  // rx (rechter Stick links/rechts) wird bewusst ignoriert: der rechte Stick
-  // ist nur für Auf/Ab da. So löst ein schräger Daumen nichts Ungewolltes aus.
-  return { name: pad.id, lx: pad.axes[0] || 0, ly: pad.axes[1] || 0, rx: 0, ry: pad.axes[3] || 0 };
+  // lx (linker Stick links/rechts) steuert nichts: links nur vor/zurück.
+  // Rechter Stick: links/rechts = Drehen, vor/zurück = Auf/Ab.
+  return { name: pad.id, lx: pad.axes[0] || 0, ly: pad.axes[1] || 0, rx: pad.axes[2] || 0, ry: pad.axes[3] || 0 };
 }
 
 // △ = Antrieb. Freigeben nur durch 1 Sekunde Halten (gegen versehentliches
@@ -788,9 +796,19 @@ function armButton(down, wasDown) {
   }
 }
 
-// Totzone mit sanftem Übergang: unter 8 % = 0, danach von 0 bis 100 % hochskaliert
-// (sonst würde der Wert bei 8 % plötzlich von 0 auf 8 springen)
-const dz = (v) => (Math.abs(v) < DEADZONE ? 0 : (v - Math.sign(v) * DEADZONE) / (1 - DEADZONE));
+// Totzone mit sanftem Übergang: unter 12 % = 0, danach von 0 bis 100 % hochskaliert
+// (sonst würde der Wert bei 12 % plötzlich von 0 auf 12 springen)
+const dz = (v) => (Math.abs(v) < STICK.deadzone ? 0 : (v - Math.sign(v) * STICK.deadzone) / (1 - STICK.deadzone));
+// Rechter Stick: die kleinere der beiden Richtungen dämpfen, solange sie unter
+// lockRatio der grösseren liegt (dann 0), darüber weich bis voll einblenden.
+// Beispiel: x 0.8 (drehen), y 0.2 (Daumen leicht schräg) -> y = 0, nur drehen.
+function axisLock(x, y) {
+  const big = Math.max(Math.abs(x), Math.abs(y));
+  if (big === 0) return [0, 0];
+  const ratio = Math.min(Math.abs(x), Math.abs(y)) / big;
+  const keep = Math.max(0, Math.min(1, (ratio - STICK.lockRatio) / STICK.lockSoft));
+  return Math.abs(x) >= Math.abs(y) ? [x, y * keep] : [x * keep, y];
+}
 // Expo-Kurve: Mischung aus gerader Linie (v) und Kurve (v³). Kleine Ausschläge
 // werden dadurch kleiner, der volle Ausschlag bleibt 100 %.
 const expo = (v) => { const e = EXPO_STEPS[state.expo] ?? 0.5; return (1 - e) * v + e * v * v * v; };
@@ -824,8 +842,8 @@ class TouchStick {
   }
   draw() { this.knob.style.transform = `translate(${this.x * 55}px, ${this.y * 55}px)`; }
 }
-const joyL = new TouchStick($('joyL'));
-const joyR = new TouchStick($('joyR'), true);   // rechts: nur Auf/Ab
+const joyL = new TouchStick($('joyL'), true);   // links: nur vor/zurück (Schub)
+const joyR = new TouchStick($('joyR'));         // rechts: Drehen und Auf/Ab
 
 // Freigabe per Touch: Feld «ANTRIEB GESPERRT» in der Bildmitte 1 Sekunde halten.
 // Sperren: das Feld «ANTRIEB AKTIV» in der unteren Leiste antippen (wirkt sofort).
@@ -874,7 +892,8 @@ setInterval(() => {
   if (state.armed && (!state.source || !linkAlive())) disarm(!state.source ? 'KEINE EINGABE' : 'VERBINDUNG WEG');
 
   // Sticks -> Fahrbefehle. Minus bei ly/ry: Stick nach vorne liefert -1, wir wollen +1.
-  const cmd = { surge: -shape(s.ly), yaw: shape(s.lx), heave: -shape(s.ry) };
+  const [rx, ry] = axisLock(s.rx, s.ry);
+  const cmd = { surge: -shape(s.ly), yaw: shape(rx), heave: -shape(ry) };
   state.axes = state.armed ? cmd : { surge: 0, yaw: 0, heave: 0 };   // gesperrt -> immer 0
   state.preview = cmd;   // was gesendet würde – für die Anzeige, auch wenn gesperrt
 
@@ -939,8 +958,8 @@ function render() {
   // senkrecht = Höhe). Gelber Rahmen, wenn weder Controller noch Touch da ist.
   $('c-sticks').className = 'chip sticks' + (state.source ? '' : ' warn');
   const st = state.sticks;
-  $('stickL').firstElementChild.style.transform = `translate(${st.lx * 9}px, ${st.ly * 9}px)`;
-  $('stickR').firstElementChild.style.transform = `translate(0px, ${st.ry * 9}px)`;
+  $('stickL').firstElementChild.style.transform = `translate(0px, ${st.ly * 9}px)`;
+  $('stickR').firstElementChild.style.transform = `translate(${st.rx * 9}px, ${st.ry * 9}px)`;
 
   // Freigabe-Feld
   // Gesperrt: grosse Warnung in der Bildmitte. Frei: Feld in der unteren Leiste.
