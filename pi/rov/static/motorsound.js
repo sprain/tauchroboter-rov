@@ -26,6 +26,10 @@
  *   ton.close();                                  // aufräumen
  *
  * Sicherung: Kommt 0.6 s lang kein set(), wird es still. Ein hängendes Programm brummt also nicht weiter.
+ *
+ * Kleine Lautsprecher (iPad, Handy) geben Töne unter etwa 300 Hz kaum wieder. Darum tragen die
+ * Obertöne (2., 3. Teilton) beim Brummen einen grösseren Anteil: Man hört es auch dort, im
+ * Kopfhörer klingt es fast gleich. Das Klopfen links ist dasselbe wie rechts, nur tiefer (400 Hz).
  */
 (function (root) {
   'use strict';
@@ -36,7 +40,7 @@
 
   /* Kurze Klangschleifen, einmal berechnet. Ganze Schwingungszahlen pro Schleife: Anfang und Ende passen nahtlos. */
   const hum = (f, parts) => (t) => parts.reduce((s, [n, a, d]) => s + a * Math.sin(TAU * (f * n + d) * t + n), 0);
-  const HUM = [[1, .55, 0], [1, .1, 2], [2, .34, 0], [3, .1, 0], [4, .04, 0]];
+  const HUM = [[1, .45, 0], [1, .08, 2], [2, .40, 0], [3, .20, 0], [4, .07, 0]]; // 2. und 3. Teilton kräftiger: hörbar auf kleinen Lautsprechern
   const glide = (f0, f1, len) => (t) => { // Tonhöhe gleitet innerhalb einer Schleife von f0 nach f1
     const k = Math.log(f1 / f0) / len, ph = TAU * f0 * (Math.exp(k * t) - 1) / k;
     return (Math.sin(ph) + .08 * Math.sin(2 * ph)) * hull(t / len, .35, .45);
@@ -47,7 +51,7 @@
     back:  { len: 1,   gain: .28, rate: [.90, 1.25], wave: ((h) => (t) => h(t) * (.25 + .75 * (.5 - .5 * Math.cos(TAU * 3 * t))))(hum(100, HUM)) },
     up:    { len: 1.2, gain: .15, rate: [.90, 1.25], wave: glide(260, 440, 1.2) },
     down:  { len: 1.2, gain: .15, rate: [.90, 1.25], wave: glide(440, 260, 1.2) },
-    left:  { len: .5,  gain: .30, rate: [.85, 1.25], wave: knock(230, .5, .05), pan: -.7 },
+    left:  { len: .5,  gain: .22, rate: [.85, 1.25], wave: knock(400, .5, .035), pan: -.7 },  // wie rechts, nur tiefer (400 statt 560 Hz): passt dazu und bleibt auf dem iPad hörbar
     right: { len: .5,  gain: .22, rate: [.85, 1.25], wave: knock(560, .5, .035), pan: .7 },
   };
 
