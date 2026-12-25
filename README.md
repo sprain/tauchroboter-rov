@@ -81,6 +81,7 @@ Falls `rov.local` mal nicht gefunden wird: `http://192.168.8.10:8080` nehmen.
 pi/
   rov/                    → kommt auf dem Pi nach ~/rov
     server.py               Steuer-Server: Webseite, Fokus, Aufnahme, Fotos, Galerie
+    mixer.py                Mischer: Sticks -> Thruster (Aufbau Tisch mit 1, ROV mit 4 Thrustern)
     pca9685.py              Treiber für das PWM-Board der Motoren
     requirements.txt        Python-Bibliotheken (aiohttp, smbus2)
     static/                 Bedienseite fürs iPad

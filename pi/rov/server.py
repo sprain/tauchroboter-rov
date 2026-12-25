@@ -10,9 +10,12 @@ Ablauf:
   server.py rechnet m1 = 0.42 in eine Pulsbreite um (1584 µs) und gibt sie ans PCA9685.
 
 Neu (Version 2, Bedienseite mit HUD):
-  - "surge", "yaw", "heave" (Schub, Drehen, Auf/Ab) kommen schon mit. Der Server
-    ignoriert sie noch; sobald mehrere Motoren dran sind, rechnet hier ein
-    «Mischer» daraus die Werte für m1..m4.
+  - "surge", "yaw", "heave" (Schub, Drehen, Auf/Ab) und "armed" (Antrieb scharf?)
+    kommen mit. Der Mischer (mixer.py) rechnet daraus die Pulsbreiten:
+    im Aufbau «tisch» nur Kanal 0 = Schub, im Aufbau «rov» alle vier Thruster
+    mit den Regeln aus dem Simulator. "m1" allein (alte Bedienseite) gilt als Schub.
+  - {"drive": {"mode": "rov"}} usw. -> Aufbau, «Tiefe halten» und Richtungen
+    einstellen (siehe drive_change). Aufbau und Richtungen nur bei stehendem Antrieb.
   - {"ping": 123.4} -> der Server antwortet sofort {"type": "pong", "t": 123.4}.
     Daraus misst das iPad die Reaktionszeit der Verbindung (Latenz).
   - Jede Sekunde schickt der Server Messwerte vom Pi ans iPad
@@ -45,6 +48,7 @@ import time       # Uhr für die Totmann-Schaltung
 from aiohttp import ClientSession, ClientTimeout, web   # Webserver + Web-Anfragen an MediaMTX
 
 from pca9685 import PCA9685   # unser Treiber aus pca9685.py
+from mixer import CHANNELS, HOLD_US_CHOICES, THRUSTERS, mix_rov, mix_tisch   # Mischer
 
 # --- Einstellungen -------------------------------------------------------
 NEUTRAL_US = 1500     # Motor steht
@@ -56,7 +60,19 @@ THROTTLE_STEPS = {"tisch": 200, "see": 350, "voll": 500}   # ± µs: 1300–1700
 throttle = "tisch"
                       # = wie weit von 1500 weg der Stick maximal geht (halbe Leistung)
 FAILSAFE_S = 0.5      # so lange ohne Befehl -> alles aus
-MOTORS = {"m1": 0}    # Name -> Kanal auf dem PCA9685. Später m1..m4.
+
+# Antrieb: Aufbau und Mischregeln stehen in mixer.py.
+# mode: «tisch» (1 Thruster an Kanal 0) oder «rov» (4 Thruster). Nach jedem Start
+# des Servers gilt «tisch»: Dann kann nie ungefragt ein zweiter Kanal laufen.
+# Gemerkt (settings.json) werden nur «Tiefe halten» und die Richtungen,
+# denn die gehören zum gebauten ROV.
+mode = "tisch"
+drive = {
+    "hold": False,                       # «Tiefe halten» an/aus
+    "hold_us": 40,                       # Druck nach unten in µs (siehe HOLD_US_CHOICES)
+    "dirs": {k: 1 for k in THRUSTERS},   # Einbaurichtung je Thruster: +1 / -1
+    "yaw_dir": 1,                        # -1 = Drehen umkehren
+}
 TELEMETRY_S = 1.0     # so oft Messwerte ans iPad schicken (Sekunden)
 
 # Fokus-Stufen. Die Kamera (Camera Module 3) misst die Schärfe in «Dioptrien»:
@@ -131,16 +147,83 @@ except OSError:
     print("Kein PCA9685 gefunden: Trockenmodus, Werte werden nur angezeigt", flush=True)
 
 
-def to_us(x):
-    """Stick-Wert -1..+1 in Pulsbreite umrechnen. Bei Drosselung «tisch»:
-    -1 -> 1300, 0 -> 1500, +1 -> 1700."""
-    x = max(-1.0, min(1.0, float(x)))   # Ausreisser abschneiden, falls etwas Falsches kommt
-    return int(NEUTRAL_US + x * THROTTLE_STEPS[throttle])
+def num(data, key):
+    """Zahl aus der Nachricht lesen; fehlt sie oder ist sie kaputt: 0."""
+    try:
+        x = float(data.get(key, 0))
+    except (TypeError, ValueError):
+        return 0.0
+    return x if x == x else 0.0          # NaN (x != x) -> 0
+
+
+def motor_outputs(data):
+    """Nachricht vom iPad -> {Kanal: µs} für alle vier Kanäle."""
+    step = THROTTLE_STEPS[throttle]
+    surge = num(data, "surge") if "surge" in data else num(data, "m1")
+    if mode == "tisch":
+        return mix_tisch(surge, step)
+    armed = data.get("armed") is True
+    # «Tiefe halten» nur im ROV-Aufbau, nur bei scharfem Antrieb, nur wenn eingeschaltet
+    hold_us = drive["hold_us"] if (drive["hold"] and armed) else 0
+    return mix_rov(surge, num(data, "yaw"), num(data, "heave"), step, drive["dirs"],
+                   yaw_dir=drive["yaw_dir"], hold_us=hold_us, voll=throttle == "voll")
+
+
+def drive_change(want):
+    """Antriebs-Einstellung ändern. Gibt eine Fehlermeldung zurück oder None.
+
+    {"mode": "tisch"|"rov"}, {"dir": ["V1", -1]}, {"yaw_dir": -1}
+        -> nur, wenn seit 1 s kein Motor laufen sollte
+    {"hold": true|false}, {"hold_us": 50}
+        -> jederzeit (bewusste Wahl in den Einstellungen)
+    """
+    global mode
+    if not isinstance(want, dict):
+        return "unbekannt"
+    busy = time.monotonic() - last_nonzero < 1.0
+    if "mode" in want:
+        if want["mode"] not in ("tisch", "rov"):
+            return "unbekannt"
+        if busy:
+            return "antrieb aktiv"
+        mode = want["mode"]
+        all_neutral()
+    elif "dir" in want:
+        name, d = (want["dir"] + [None, None])[:2] if isinstance(want["dir"], list) else (None, None)
+        if name not in THRUSTERS or d not in (1, -1):
+            return "unbekannt"
+        if busy:
+            return "antrieb aktiv"
+        drive["dirs"][name] = d
+    elif "yaw_dir" in want:
+        if want["yaw_dir"] not in (1, -1):
+            return "unbekannt"
+        if busy:
+            return "antrieb aktiv"
+        drive["yaw_dir"] = want["yaw_dir"]
+    elif "hold" in want:
+        if not isinstance(want["hold"], bool):
+            return "unbekannt"
+        drive["hold"] = want["hold"]
+    elif "hold_us" in want:
+        if want["hold_us"] not in HOLD_US_CHOICES:
+            return "unbekannt"
+        drive["hold_us"] = want["hold_us"]
+    else:
+        return "unbekannt"
+    save_settings(drive=drive)
+    print(f"Antrieb: Aufbau {mode}, {drive}", flush=True)
+    return None
+
+
+def drive_state():
+    """Für die Bedienseite: aktueller Aufbau und Antriebs-Einstellungen."""
+    return {"mode": mode, **drive}
 
 
 def all_neutral():
     """Alle Motoren auf Stopp (1500 µs)."""
-    for ch in MOTORS.values():
+    for ch in CHANNELS:
         pwm.set_us(ch, NEUTRAL_US)
 
 
@@ -263,6 +346,7 @@ async def telemetry_loop(ws):
             "uptime": int(time.monotonic() - START_TIME),   # Sekunden seit Serverstart
             "focus": focus,                         # aktuelle Fokus-Stufe
             "throttle": throttle,                   # aktuelle Drosselung
+            "drive": drive_state(),                 # Aufbau, Tiefe halten, Richtungen
             # Aufnahme: läuft sie, seit wie vielen Sekunden, wie viel Platz frei
             "recording": rec_started is not None,
             "rec_seconds": int(time.monotonic() - rec_started) if rec_started else 0,
@@ -443,6 +527,12 @@ async def ws_handler(request):
                     print(f"Drosselung: {throttle} (±{THROTTLE_STEPS[throttle]} µs)", flush=True)
                     await ws.send_json({"type": "throttle", "ok": True, "throttle": throttle})
 
+            # Antrieb: Aufbau (Tisch/ROV), Tiefe halten, Richtungen
+            if "drive" in data:
+                err = drive_change(data["drive"])
+                await ws.send_json({"type": "drive", "ok": err is None, "error": err,
+                                    "drive": drive_state()})
+
             if "video" in data:
                 asyncio.create_task(video_task(ws, data["video"]))
 
@@ -452,14 +542,14 @@ async def ws_handler(request):
 
             # Motorbefehle. Nur wenn wirklich ein Motorwert dabei ist, zählt
             # die Nachricht für die Totmann-Schaltung (ein Ping allein nicht).
-            got_motor = False
-            for name, ch in MOTORS.items():
-                if name in data:
-                    pwm.set_us(ch, to_us(data[name]))   # Wert ans Board
-                    got_motor = True
-                    if abs(float(data[name])) > 0.001:
-                        last_nonzero = time.monotonic()
-            if got_motor:
+            if "surge" in data or "m1" in data:
+                out = motor_outputs(data)          # {Kanal: µs}
+                for ch, us in out.items():
+                    pwm.set_us(ch, us)             # Werte ans Board
+                # Läuft irgendein Motor (auch durch «Tiefe halten»)? Dann sind
+                # Umschalten von Aufbau, Richtung und Drosselung 1 s lang gesperrt.
+                if any(us != NEUTRAL_US for us in out.values()):
+                    last_nonzero = time.monotonic()
                 last_cmd = time.monotonic()        # Totmann: "iPad lebt noch"
     finally:
         # Verbindung zu Ende (Seite zu, WLAN weg, Fehler): sofort alles stoppen
@@ -482,6 +572,22 @@ def save_settings(**changes):
     data = load_settings()
     data.update(changes)
     SETTINGS_FILE.write_text(json.dumps(data, indent=2))
+
+
+def load_drive():
+    """Gemerkte Antriebs-Einstellungen übernehmen, aber nur gültige Werte."""
+    saved = load_settings().get("drive", {})
+    if not isinstance(saved, dict):
+        return
+    if isinstance(saved.get("hold"), bool):
+        drive["hold"] = saved["hold"]
+    if saved.get("hold_us") in HOLD_US_CHOICES:
+        drive["hold_us"] = saved["hold_us"]
+    if saved.get("yaw_dir") in (1, -1):
+        drive["yaw_dir"] = saved["yaw_dir"]
+    for name, d in (saved.get("dirs") or {}).items():
+        if name in THRUSTERS and d in (1, -1):
+            drive["dirs"][name] = d
 
 
 async def current_video_mode():
@@ -656,6 +762,7 @@ async def failsafe(app):
                 all_neutral()                      # >0,5 s nichts gehört -> Stopp
 
     all_neutral()   # Regler brauchen beim Start ein Neutral-Signal
+    load_drive()    # gemerkte Richtungen und «Tiefe halten» übernehmen
     task = asyncio.create_task(watch())            # Überwachung starten
     yield                                          # ... hier läuft der Server ...
     task.cancel()                                  # beim Beenden: Überwachung stoppen

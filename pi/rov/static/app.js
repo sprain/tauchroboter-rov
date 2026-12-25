@@ -83,6 +83,7 @@ const state = {
   photoMode: store.get('photoMode', 'voll'),   // 'schnell' (1080p vom iPad) oder 'voll' (4608×2592 vom Pi)
   photoBusy: false,                      // Pi macht gerade ein Foto
   throttle: null,                        // Drosselung (kommt vom Pi): 'tisch', 'see' oder 'voll'
+  drive: null,                           // Antrieb (kommt vom Pi): {mode, hold, hold_us, dirs, yaw_dir}
   videoMode: null, videoBusy: false,     // Video-Auflösung (kommt vom Pi) / wird umgestellt
   recStart: 0,                           // Startzeitpunkt der Aufnahme (für die Uhr)
   axes: { surge: 0, yaw: 0, heave: 0 },  // was an den Pi geht (-1..+1)
@@ -215,6 +216,7 @@ function connect() {
       if (!state.focusBusy && msg.focus) state.focus = msg.focus;
       if (!state.videoBusy) state.videoMode = msg.video;
       if (msg.throttle) state.throttle = msg.throttle;
+      if (msg.drive) state.drive = msg.drive;
       // Aufnahme-Zustand vom Pi übernehmen (stimmt auch nach Neuladen der Seite)
       if (!state.recBusy) {
         state.recording = !!msg.recording;
@@ -230,6 +232,11 @@ function connect() {
     if (msg.type === 'reboot') onRebootReply(msg);
     if (msg.type === 'photo') onPhotoReply(msg);
     if (msg.type === 'video') onVideoReply(msg);
+    if (msg.type === 'drive') {
+      if (msg.drive) state.drive = msg.drive;
+      if (msg.ok) toast('ANTRIEB: ' + driveText());
+      else { toast(msg.error === 'antrieb aktiv' ? 'ERST ANTRIEB SPERREN' : 'ANTRIEB FEHLER'); SFX.alarm(); }
+    }
     if (msg.type === 'throttle') {
       if (msg.ok) { state.throttle = msg.throttle; toast('DROSSELUNG: ' + msg.throttle.toUpperCase()); }
       else { toast(msg.error === 'antrieb aktiv' ? 'ERST ANTRIEB SPERREN' : 'DROSSELUNG FEHLER'); SFX.alarm(); }
@@ -618,6 +625,15 @@ function applySetting(key, val) {
     if (!linkAlive()) { toast('KEINE VERBINDUNG'); return; }
     SFX.click(); send({ throttle: val }); return;
   }   // wird auf dem Pi gespeichert, nicht im iPad
+  // Antrieb (Aufbau, Tiefe halten, Richtungen): gilt und wird gemerkt auf dem Pi.
+  // Aufbau und Richtungen nur bei gesperrtem Antrieb (der Pi prüft das nochmals).
+  if (key.startsWith('drive.')) {
+    const [, what, name] = key.split('.');
+    if (!linkAlive()) { toast('KEINE VERBINDUNG'); return; }
+    if (state.armed && (what === 'mode' || what === 'dir' || what === 'yaw_dir')) { toast('ERST ANTRIEB SPERREN'); SFX.alarm(); return; }
+    const value = what === 'mode' ? val : what === 'hold' ? val === 'true' : +val;
+    SFX.click(); send({ drive: what === 'dir' ? { dir: [name, value] } : { [what]: value } }); return;
+  }
   // Ein/Aus-Zeilen: nur umschalten, wenn sich etwas ändert (nutzt die bekannten Funktionen)
   const toggles = { rot180: toggleRot, scifi: toggleScifi, sound: toggleSound, touch: toggleTouch };
   if (toggles[key]) { if (String(state[key]) !== val) toggles[key](); return; }
@@ -627,6 +643,11 @@ function applySetting(key, val) {
 }
 // Was ist in einer Zeile gerade gewählt? (für das Leuchten der Knöpfe)
 function settingValue(key) {
+  if (key.startsWith('drive.')) {
+    if (!state.drive) return '';
+    const [, what, name] = key.split('.');
+    return String(what === 'dir' ? state.drive.dirs?.[name] : state.drive[what]);
+  }
   return String(state[key]);
 }
 // Reiter wechseln
@@ -667,7 +688,7 @@ function moveValue(dir) {
   selVal = next; SFX.click();
 }
 // Reiter wechseln (L1/R1): springt in die erste Zeile des neuen Reiters
-const TABS = ['steuerung', 'bild', 'aufnahme', 'allgemein'];
+const TABS = ['steuerung', 'antrieb', 'bild', 'aufnahme', 'allgemein'];
 function moveTab(dir) {
   const i = TABS.indexOf(state.settingsTab);
   const tab = TABS[(i + dir + TABS.length) % TABS.length];
@@ -859,8 +880,16 @@ setInterval(() => {
 
   // Senden. m1 = Schub, damit der Tischtest mit einem Motor weiter klappt.
   // Ohne Eingabe wird nichts gesendet -> der Pi stoppt nach 0,5 s von selbst.
-  if (state.source) send({ m1: state.axes.surge, ...state.axes });
+  // armed sagt dem Pi, ob der Antrieb scharf ist: Nur dann darf «Tiefe halten» drücken.
+  if (state.source) send({ m1: state.axes.surge, ...state.axes, armed: state.armed });
 }, 1000 / SEND_HZ);
+
+// Kurztext für Aufbau-Anzeige und Meldungen, z.B. «ROV · HALTEN 40»
+function driveText() {
+  const d = state.drive;
+  if (!d) return '--';
+  return d.mode === 'rov' ? 'ROV' + (d.hold ? ' · HALTEN ' + d.hold_us : '') : 'TISCH';
+}
 
 // ===== Anzeigen zeichnen (so oft der Bildschirm neu malt) =================
 function chip(id, text, level) {   // level: '' | 'warn' | 'bad'
@@ -976,6 +1005,8 @@ function render() {
   $('touch').classList.toggle('show', state.touch);
   // Kleine Box «MODUS TEST», solange kein PWM-Board angeschlossen ist (Trockenmodus)
   $('c-test').classList.toggle('show', !!t.dry_run);
+  // Aufbau: TISCH oder ROV, mit «HALTEN», wenn Tiefe halten eingeschaltet ist
+  $('v-drive').textContent = state.drive ? driveText() : '--';
 
   // Alarm bei Verbindungsverlust (erst nach der Startsequenz), alle 2 s piepsen
   // Ohne Verbindung: zuerst kurz der rote Alarm (wichtig, falls es beim Tauchen

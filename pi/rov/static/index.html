@@ -46,6 +46,8 @@
     <!-- Tiefe und Wassertemperatur (warten auf den Drucksensor) -->
     <div class="chip" id="c-depth"><span class="k">TIEFE</span><span class="v" id="v-depth">--.- M</span></div>
     <div class="chip" id="c-water"><span class="k">WASSER</span><span class="v" id="v-water">--.- °C</span></div>
+    <!-- Aufbau: TISCH (1 Thruster) oder ROV (4 Thruster), dazu «HALTEN», wenn Tiefe halten an ist -->
+    <div class="chip" id="c-drive"><span class="k">AUFBAU</span><span class="v" id="v-drive">--</span></div>
   </div>
   <div class="chips">
     <!-- Antippen = Seite neu laden -->
@@ -172,6 +174,7 @@
     <div class="tabs">
       <span class="shoulder">L1</span>
       <button data-tab="steuerung">STEUERUNG</button>
+      <button data-tab="antrieb">ANTRIEB</button>
       <button data-tab="bild">BILD</button>
       <button data-tab="aufnahme">AUFNAHME</button>
       <button data-tab="allgemein">ALLGEMEIN</button>
@@ -196,7 +199,74 @@
       </div>
       <div class="help">Feinere Steuerung um die Stick-Mitte. Stark: halber Stick-Weg gibt nur ca. 20 % Leistung, voller Weg trotzdem 100 %.</div>
     </div>
-    <div class="row" data-tab="steuerung">
+    <div class="row" data-tab="antrieb">
+      <div class="name">AUFBAU<button class="q" aria-label="Erklärung">?</button></div>
+      <div class="seg">
+        <button data-set="drive.mode" data-val="tisch">TISCH · 1</button>
+        <button data-set="drive.mode" data-val="rov">ROV · 4</button>
+      </div>
+      <div class="help">Tisch: nur ein Thruster an Kanal 0, er folgt dem linken Stick vor/zurück. ROV: alle vier Thruster mit den Regeln aus dem Simulator. Nur bei gesperrtem Antrieb änderbar; nach jedem Neustart des Pi wieder «Tisch».</div>
+    </div>
+    <div class="row" data-tab="antrieb">
+      <div class="name">TIEFE HALTEN<button class="q" aria-label="Erklärung">?</button></div>
+      <div class="seg">
+        <button data-set="drive.hold" data-val="false">AUS</button>
+        <button data-set="drive.hold" data-val="true">AN</button>
+      </div>
+      <div class="help">Nur im Aufbau ROV und bei scharfem Antrieb: Ist der rechte Stick losgelassen, drücken die beiden senkrechten Thruster leicht nach unten, damit das ROV nicht aufsteigt. Bei schneller Fahrt wird der Druck schwächer.</div>
+    </div>
+    <div class="row" data-tab="antrieb">
+      <div class="name">DRUCK<button class="q" aria-label="Erklärung">?</button></div>
+      <div class="seg">
+        <button data-set="drive.hold_us" data-val="30">30</button>
+        <button data-set="drive.hold_us" data-val="40">40</button>
+        <button data-set="drive.hold_us" data-val="50">50</button>
+        <button data-set="drive.hold_us" data-val="60">60</button>
+        <button data-set="drive.hold_us" data-val="70">70</button>
+      </div>
+      <div class="help">Wie stark «Tiefe halten» nach unten drückt (Mikrosekunden weg von Stopp). Steigt das ROV trotzdem, höher; sinkt es, tiefer. Im Tischtest liefen 30 und 40 zuverlässig.</div>
+    </div>
+    <div class="row" data-tab="antrieb">
+      <div class="name">RICHTUNG H1<button class="q" aria-label="Erklärung">?</button></div>
+      <div class="seg">
+        <button data-set="drive.dir.H1" data-val="1">NORMAL</button>
+        <button data-set="drive.dir.H1" data-val="-1">UMGEKEHRT</button>
+      </div>
+      <div class="help">H1 = horizontaler Thruster links. Bei Stick nach vorne muss er nach hinten blasen. Stimmt die Richtung nicht, hier umkehren. Nur bei gesperrtem Antrieb.</div>
+    </div>
+    <div class="row" data-tab="antrieb">
+      <div class="name">RICHTUNG H2<button class="q" aria-label="Erklärung">?</button></div>
+      <div class="seg">
+        <button data-set="drive.dir.H2" data-val="1">NORMAL</button>
+        <button data-set="drive.dir.H2" data-val="-1">UMGEKEHRT</button>
+      </div>
+      <div class="help">H2 = horizontaler Thruster rechts. Bei Stick nach vorne muss er nach hinten blasen. Stimmt die Richtung nicht, hier umkehren. Nur bei gesperrtem Antrieb.</div>
+    </div>
+    <div class="row" data-tab="antrieb">
+      <div class="name">RICHTUNG V1<button class="q" aria-label="Erklärung">?</button></div>
+      <div class="seg">
+        <button data-set="drive.dir.V1" data-val="1">NORMAL</button>
+        <button data-set="drive.dir.V1" data-val="-1">UMGEKEHRT</button>
+      </div>
+      <div class="help">V1 = senkrechter Thruster vorne. Bei rechtem Stick nach vorne (auftauchen) muss er nach unten blasen. Stimmt die Richtung nicht, hier umkehren. Nur bei gesperrtem Antrieb.</div>
+    </div>
+    <div class="row" data-tab="antrieb">
+      <div class="name">RICHTUNG V2<button class="q" aria-label="Erklärung">?</button></div>
+      <div class="seg">
+        <button data-set="drive.dir.V2" data-val="1">NORMAL</button>
+        <button data-set="drive.dir.V2" data-val="-1">UMGEKEHRT</button>
+      </div>
+      <div class="help">V2 = senkrechter Thruster hinten. Bei rechtem Stick nach vorne (auftauchen) muss er nach unten blasen. Stimmt die Richtung nicht, hier umkehren. Nur bei gesperrtem Antrieb.</div>
+    </div>
+    <div class="row" data-tab="antrieb">
+      <div class="name">DREHEN<button class="q" aria-label="Erklärung">?</button></div>
+      <div class="seg">
+        <button data-set="drive.yaw_dir" data-val="1">NORMAL</button>
+        <button data-set="drive.yaw_dir" data-val="-1">UMGEKEHRT</button>
+      </div>
+      <div class="help">Dreht das ROV bei linkem Stick nach rechts nach links, sind H1 und H2 vertauscht: hier umkehren. Nur bei gesperrtem Antrieb.</div>
+    </div>
+    <div class="row" data-tab="antrieb">
       <div class="name">DROSSELUNG<button class="q" aria-label="Erklärung">?</button></div>
       <div class="seg">
         <button data-set="throttle" data-val="tisch">TISCH</button>
