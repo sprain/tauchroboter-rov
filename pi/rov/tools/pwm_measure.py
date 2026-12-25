@@ -11,9 +11,9 @@ So geht's (Akku vom Motor abziehen, Thruster-Stecker von Kanal 0 abziehen):
   1. Jumperkabel vom gelben PWM-Stift von Kanal 0 auf Pin 11 des Pi (GPIO17).
   2. Auf dem Pi:  python3 ~/rov/tools/pwm_measure.py 17 4
      Ausgabe z.B.: «Puls: 1395.3 us  Periode: 18656.4 us»
-  3. Richtigen Takt ausrechnen:  4096 * 122 / (Periode in Sekunden)
-     (122 gilt, solange in server.py noch 25 MHz eingetragen sind)
-     und in server.py bei PCA_OSC_HZ eintragen, Dienst neu starten,
+  3. Richtigen Takt ausrechnen:  bisheriger Takt * 20000 / gemessene Periode
+     (bisheriger Takt = OSC_HZ in pca9685.py)
+     und in pca9685.py bei OSC_HZ eintragen, Dienst neu starten,
      nochmals messen: Puls ~1500 us, Frequenz ~50 Hz.
 Der Wert gehört zu genau einem Board. Neues Board -> neu messen.
 

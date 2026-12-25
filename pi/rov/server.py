@@ -122,14 +122,9 @@ class DryRun:
 
 # Beim Start: Board suchen. Antwortet auf I2C-Adresse 0x40 niemand,
 # wirft smbus2 einen OSError -> Trockenmodus.
-# Takt des blauen Boards, am 23.12.2026 nachgemessen (Signal von Kanal 0 auf
-# GPIO17 zurückgeführt, tools/pwm_measure.py): 26,78 MHz statt der 25 MHz laut
-# Datenblatt. Mit 25 MHz kam «Stopp» als 1395 statt 1500 µs am Regler an und
-# der Motor lief von selbst. Neues Board? -> neu messen und hier eintragen.
-PCA_OSC_HZ = 26_785_000
-
+# Den eingemessenen Takt des Boards kennt pca9685.py selbst (OSC_HZ dort).
 try:
-    pwm = PCA9685(osc_hz=PCA_OSC_HZ)
+    pwm = PCA9685()
     print("PCA9685 gefunden", flush=True)
 except OSError:
     pwm = DryRun()

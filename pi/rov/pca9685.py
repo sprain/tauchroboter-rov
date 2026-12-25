@@ -16,21 +16,29 @@ import time
 from smbus2 import SMBus   # Python-Bibliothek für den I2C-Bus
 
 
+# Takt des blauen Boards – EINZIGE Stelle, an der er steht. Alle Programme
+# (server.py, tools/langsam_test.py …) übernehmen ihn von hier.
+# Laut Datenblatt wären es 25 MHz; dieses Board läuft schneller. Am 23.12.2026
+# nachgemessen (Signal von Kanal 0 auf GPIO17 zurückgeführt, tools/pwm_measure.py):
+# 26,785 MHz. Mit 25 MHz kam «Stopp» als 1395 statt 1500 µs am Regler an und der
+# Motor lief von selbst. Neues Board? -> neu messen und hier eintragen.
+OSC_HZ = 26_785_000
+
+
 class PCA9685:
     # Registeradressen aus dem Datenblatt:
     # MODE1 = Betriebsart, PRESCALE = Frequenzteiler,
     # LED0_ON_L = erstes Register von Kanal 0 (jeder Kanal hat 4 Register)
     MODE1, PRESCALE, LED0_ON_L = 0x00, 0xFE, 0x06
 
-    def __init__(self, bus=1, address=0x40, freq_hz=50, osc_hz=25_000_000):
-        # osc_hz: Takt des Chips. Real oft 25-27 MHz. Läuft der Motor bei
-        # "neutral" leicht, diesen Wert in kleinen Schritten anpassen.
+    def __init__(self, bus=1, address=0x40, freq_hz=50, osc_hz=OSC_HZ):
+        # osc_hz: Takt des Chips (Standard: der gemessene Wert oben).
         self.bus = SMBus(bus)      # I2C-Bus 1 = Pins 3 (SDA) und 5 (SCL) am Pi
         self.addr = address
 
         # Teiler, damit das Board 50 Pulse pro Sekunde macht (alle 20 ms einer),
         # der Standard für Servos und Motorregler:
-        # 25 MHz / (4096 Schritte * 50 Hz) - 1 = 121
+        # 26,785 MHz / (4096 Schritte * 50 Hz) - 1 = 130
         prescale = round(osc_hz / (4096 * freq_hz)) - 1
         # Tatsächliche Länge einer Periode in µs (ca. 20 000), für set_us()
         self.period_us = 1_000_000 * 4096 * (prescale + 1) / osc_hz

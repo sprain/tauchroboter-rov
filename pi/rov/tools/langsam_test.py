@@ -41,7 +41,6 @@ import csv
 import datetime
 import os
 import pathlib
-import re
 import select
 import signal
 import sys
@@ -52,20 +51,18 @@ import tty
 
 ROV = pathlib.Path(__file__).resolve().parent.parent   # ~/rov, dort liegen pca9685.py und server.py
 sys.path.insert(0, str(ROV))
-from pca9685 import PCA9685   # noqa: E402  (unser Treiber, wie im Server)
+from pca9685 import PCA9685, OSC_HZ   # noqa: E402  (unser Treiber, wie im Server)
 
 # Läuft der Steuer-Server noch? Dann nicht starten: Sonst steuern zwei
 # Programme gleichzeitig das Board, und der Server setzt dauernd Stopp.
 if subprocess.run(["systemctl", "is-active", "--quiet", "rov"]).returncode == 0:
     sys.exit("Der Steuer-Server läuft noch. Zuerst: sudo systemctl stop rov")
 
-# Takt des Boards wie im Server (dort einmal nachgemessen, siehe tools/pwm_measure.py).
-# Ohne diese Korrektur käme «Stopp» als 1395 statt 1500 µs an und der Motor
-# würde sofort rückwärts laufen. Darum aus server.py lesen statt doppelt eintragen.
-_m = re.search(r"^PCA_OSC_HZ\s*=\s*([\d_]+)", (ROV / "server.py").read_text(), re.M)
-if not _m:
-    sys.exit("PCA_OSC_HZ in server.py nicht gefunden – Test abgebrochen (Takt unbekannt).")
-PCA_OSC_HZ = int(_m.group(1).replace("_", ""))
+# Takt des Boards: kommt aus pca9685.py (OSC_HZ, einmal nachgemessen, siehe
+# tools/pwm_measure.py). Mit den 25 MHz laut Datenblatt käme «Stopp» als 1395
+# statt 1500 µs an und der Motor würde sofort rückwärts laufen. Sicherheitsnetz:
+if not 25_500_000 <= OSC_HZ <= 28_000_000:
+    sys.exit(f"Takt {OSC_HZ} Hz in pca9685.py unplausibel – Test abgebrochen, nichts gesendet.")
 
 KANAL = 0          # Kanal auf dem PCA9685-Board (wie m1 im Server)
 STOPP = 1500       # µs: Motor steht
@@ -75,7 +72,7 @@ SCHRITT = 5        # µs: kleinster sinnvoller Schritt (das Board löst etwa 5 �
 # ---------------------------------------------------------------------------
 # Motor setzen, immer mit Sicherheitsgrenze
 # ---------------------------------------------------------------------------
-pwm = PCA9685(osc_hz=PCA_OSC_HZ)
+pwm = PCA9685()   # nimmt OSC_HZ aus pca9685.py
 aktuell = 0        # aktueller Abstand vom Stopp in µs (mit Vorzeichen)
 
 
@@ -322,7 +319,7 @@ def main():
     stopp()
     print(__doc__.split("SICHERHEIT")[0].strip().splitlines()[0])
     print(f"Protokoll: {logpfad}")
-    print(f"Takt des Boards: {PCA_OSC_HZ / 1e6:.3f} MHz (aus server.py)")
+    print(f"Takt des Boards: {OSC_HZ / 1e6:.3f} MHz (aus pca9685.py)")
     print("Der Regler bekommt jetzt das Stopp-Signal. Erst jetzt den Akku einstecken (Regler piepst).")
     tests = {"1": test_anlaufen, "2": test_weiterlaufen, "3": test_dauerlauf, "4": test_schub}
     while True:
