@@ -34,8 +34,10 @@ import { PiFiles } from './files.js';
 // Kleine Ausschläge ignorieren (gleiche Regel wie im Simulator). Werte leicht änderbar:
 const STICK = {
   deadzone: 0.12,    // Ausschläge unter 12 % gelten als 0, darüber beginnt es wieder bei 0
-  lockRatio: 0.35,   // rechter Stick: Nebenrichtung unter 35 % der Hauptrichtung = 0 …
-  lockSoft: 0.15,    // … und zwischen 35 % und 50 % weich wieder eingeblendet
+  lockRatio: 0.30,   // rechter Stick: Nebenrichtung unter 30 % der Hauptrichtung = 0 …
+  lockSoft: 0.20,    // … und zwischen 30 % und 50 % weich (S-Kurve) wieder eingeblendet
+  // Gleiche Werte wie im 3D-Simulator. Reihenfolge: Totzone, dann rechter Stick
+  // Nebenrichtung dämpfen, dann Feingefühl, dann Höchstleistung.
 };
 // Feingefühl der Sticks («Expo», 0..1). 0 = Stick-Weg und Leistung wachsen
 // gleichmässig. Je grösser, desto feiner lässt sich um die Mitte herum steuern:
@@ -799,21 +801,24 @@ function armButton(down, wasDown) {
 // Totzone mit sanftem Übergang: unter 12 % = 0, danach von 0 bis 100 % hochskaliert
 // (sonst würde der Wert bei 12 % plötzlich von 0 auf 12 springen)
 const dz = (v) => (Math.abs(v) < STICK.deadzone ? 0 : (v - Math.sign(v) * STICK.deadzone) / (1 - STICK.deadzone));
-// Rechter Stick: die kleinere der beiden Richtungen dämpfen, solange sie unter
-// lockRatio der grösseren liegt (dann 0), darüber weich bis voll einblenden.
+// Rechter Stick (Werte schon nach der Totzone): die kleinere der beiden Richtungen
+// dämpfen, solange sie unter lockRatio der grösseren liegt (dann 0), darüber mit
+// einer S-Kurve weich bis voll einblenden (kein Ruck beim Übergang).
 // Beispiel: x 0.8 (drehen), y 0.2 (Daumen leicht schräg) -> y = 0, nur drehen.
 function axisLock(x, y) {
   const big = Math.max(Math.abs(x), Math.abs(y));
   if (big === 0) return [0, 0];
   const ratio = Math.min(Math.abs(x), Math.abs(y)) / big;
-  const keep = Math.max(0, Math.min(1, (ratio - STICK.lockRatio) / STICK.lockSoft));
+  const t = Math.max(0, Math.min(1, (ratio - STICK.lockRatio) / STICK.lockSoft));
+  const keep = t * t * (3 - 2 * t);
   return Math.abs(x) >= Math.abs(y) ? [x, y * keep] : [x * keep, y];
 }
 // Expo-Kurve: Mischung aus gerader Linie (v) und Kurve (v³). Kleine Ausschläge
 // werden dadurch kleiner, der volle Ausschlag bleibt 100 %.
 const expo = (v) => { const e = EXPO_STEPS[state.expo] ?? 0.5; return (1 - e) * v + e * v * v * v; };
 // Ein Stick-Wert -> Fahrbefehl: Totzone, Expo, dann Höchstleistung
-const shape = (v) => expo(dz(v)) * state.power;
+// (Totzone dz() wird vorher in der Hauptschleife angewendet)
+const shape = (v) => expo(v) * state.power;
 
 // ===== Touch-Joysticks ===================================================
 // Ein Joystick folgt dem Finger innerhalb des Kreises. Loslassen = zurück auf 0.
@@ -892,8 +897,8 @@ setInterval(() => {
   if (state.armed && (!state.source || !linkAlive())) disarm(!state.source ? 'KEINE EINGABE' : 'VERBINDUNG WEG');
 
   // Sticks -> Fahrbefehle. Minus bei ly/ry: Stick nach vorne liefert -1, wir wollen +1.
-  const [rx, ry] = axisLock(s.rx, s.ry);
-  const cmd = { surge: -shape(s.ly), yaw: shape(rx), heave: -shape(ry) };
+  const [rx, ry] = axisLock(dz(s.rx), dz(s.ry));   // Totzone zuerst, dann Nebenrichtung dämpfen
+  const cmd = { surge: -shape(dz(s.ly)), yaw: shape(rx), heave: -shape(ry) };
   state.axes = state.armed ? cmd : { surge: 0, yaw: 0, heave: 0 };   // gesperrt -> immer 0
   state.preview = cmd;   // was gesendet würde – für die Anzeige, auch wenn gesperrt
 
