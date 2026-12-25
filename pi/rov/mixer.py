@@ -38,8 +38,10 @@ REVERSE_MAX_US = 350     # Regel 2: rückwärts höchstens «See»
 YAW_GAIN = 0.5           # Drehen: halbe Kraft gegenläufig (Simulator: yawGain 50 %)
 LEAN_UP = 0.22           # Regel 3: Vorwärts-Anteil beim Aufsteigen
 LEAN_DOWN = 0.12         #          und beim Abtauchen
-HOLD_US_CHOICES = (30, 40, 50, 60, 70)   # Regel 4: wählbarer Druck nach unten (µs)
-                         # Tischtest 25.12.2026: +40 und -30 µs liefen je 3 min ohne Aussetzer.
+HOLD_US_CHOICES = (40, 50, 60, 70, 80)   # Regel 4: wählbarer Druck nach unten (µs)
+                         # Langsam-Test 25.12.2026: zuverlässig erst ab +40 vorwärts und -30
+                         # rückwärts (darunter stockt er im Lauf). Da «unten» je nach Einbau
+                         # vorwärts oder rückwärts drehen kann, beginnt die Auswahl bei 40.
                          # Hersteller-Tabelle: für den nötigen Druck etwa 40–70 µs.
 
 # Kanäle auf dem PCA9685. Kanal 0 ist auch der eine Thruster im Tischaufbau.
