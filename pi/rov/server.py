@@ -71,6 +71,7 @@ FAILSAFE_S = 0.5      # so lange ohne Befehl -> alles aus
 # Gemerkt (settings.json) werden nur «Tiefe halten» und die Richtungen,
 # denn die gehören zum gebauten ROV.
 mode = "tisch"
+hold_gate_state = {}  # «Tiefe halten»: läuft der Druck je senkrechtem Thruster gerade? (siehe mixer.hold_gate)
 drive = {
     "hold": False,                       # «Tiefe halten» an/aus
     "hold_us": 40,                       # Druck nach unten in µs (siehe HOLD_US_CHOICES)
@@ -170,7 +171,8 @@ def motor_outputs(data):
     # «Tiefe halten» nur im ROV-Aufbau, nur bei scharfem Antrieb, nur wenn eingeschaltet
     hold_us = drive["hold_us"] if (drive["hold"] and armed) else 0
     return mix_rov(surge, num(data, "yaw"), num(data, "heave"), step, drive["dirs"],
-                   yaw_dir=drive["yaw_dir"], hold_us=hold_us, voll=throttle == "voll")
+                   yaw_dir=drive["yaw_dir"], hold_us=hold_us, voll=throttle == "voll",
+                   gate=hold_gate_state)
 
 
 def drive_change(want):

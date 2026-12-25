@@ -44,6 +44,12 @@ HOLD_US_CHOICES = (40, 50, 60, 70, 80)   # Regel 4: wählbarer Druck nach unten 
                          # vorwärts oder rückwärts drehen kann, beginnt die Auswahl bei 40.
                          # Hersteller-Tabelle: für den nötigen Druck etwa 40–70 µs.
 
+# Kleinster Druck, bei dem der Thruster zuverlässig weiterläuft (Langsam-Test
+# 25.12.2026, aus Sicht des Propellers): darunter stockt er. Gilt nur für den
+# automatischen Druck von «Tiefe halten», nicht für die Sticks.
+HOLD_MIN_US = {"vor": 40, "rueck": 30}
+HOLD_HYST_US = 5         # Abstand zwischen Aus- und Wiedereinschalten (gegen Flattern)
+
 # Kanäle auf dem PCA9685. Kanal 0 ist auch der eine Thruster im Tischaufbau.
 THRUSTERS = {"H1": 0, "H2": 1, "V1": 2, "V2": 3}
 CHANNELS = sorted(THRUSTERS.values())
@@ -60,7 +66,30 @@ def mix_tisch(surge, step):
     return out
 
 
-def mix_rov(surge, yaw, heave, step, dirs, yaw_dir=1, hold_us=0, voll=False):
+def hold_gate(vs, full_us, gate):
+    """Druck von «Tiefe halten» unter der Laufgrenze auf Stopp setzen, mit Abstand.
+
+    vs:      {"V1": µs, "V2": µs} gewünschter Druck (mit Vorzeichen, aus Propellersicht)
+    full_us: Druck ohne Abschwächung durch Fahrt (Betrag), z.B. 40
+    gate:    {"on": True/False} – läuft der Druck gerade? Bleibt zwischen den Aufrufen
+             erhalten; leer = gerade erst eingeschaltet.
+    Beide senkrechten Thruster schalten GEMEINSAM: Liefe nur einer (vorne oder
+    hinten), würde das ROV nicken und das Bild kippen.
+    Ausschalten, sobald einer unter seine Grenze fällt. Wieder einschalten erst ab
+    Grenze + HOLD_HYST_US, höchstens aber beim vollen Druck (sonst käme er bei
+    eingestellten 40 nie wieder). So schaltet er an der Grenze nicht ständig hin und her.
+    """
+    def ok(extra):
+        return all(abs(us) >= min(HOLD_MIN_US["vor" if us > 0 else "rueck"] + extra, full_us)
+                   if extra else abs(us) >= HOLD_MIN_US["vor" if us > 0 else "rueck"]
+                   for us in vs.values())
+    on = gate.get("on")
+    on = ok(0) if (on is None or on) else ok(HOLD_HYST_US)
+    gate["on"] = on
+    return vs if on else {k: 0.0 for k in vs}
+
+
+def mix_rov(surge, yaw, heave, step, dirs, yaw_dir=1, hold_us=0, voll=False, gate=None):
     """ROV-Aufbau mit 4 Thrustern. Gibt {Kanal: µs} zurück.
 
     surge, yaw, heave: Stickwerte -1..+1 (vor, rechts drehen, auf)
@@ -70,7 +99,10 @@ def mix_rov(surge, yaw, heave, step, dirs, yaw_dir=1, hold_us=0, voll=False):
     hold_us:  Druck nach unten für «Tiefe halten» in µs, 0 = aus.
               Ob er gilt (Antrieb scharf, Schalter an), entscheidet server.py.
     voll:     Drosselung «Voll»? (dann darf Fahren bei Tauchen etwas mehr behalten)
+    gate:     Merkzettel für hold_gate() (dict, vom Aufrufer aufbewahrt)
     """
+    if gate is None:
+        gate = {}
     surge, yaw, heave = clamp(surge, -1, 1), clamp(yaw, -1, 1), clamp(heave, -1, 1)
     stick_heave = heave
 
@@ -93,15 +125,21 @@ def mix_rov(surge, yaw, heave, step, dirs, yaw_dir=1, hold_us=0, voll=False):
 
     # Vertikal: Stick, oder Regel 4 (Tiefe halten) bei losgelassenem Stick
     off = {"H1": left * step, "H2": right * step}
-    if hold_us and abs(stick_heave) < 0.01:
+    holding = bool(hold_us) and abs(stick_heave) < 0.01
+    if holding:
         still = 1 - min(1, abs(surge)) ** 2     # bei Fahrt schwächer
         off["V1"] = off["V2"] = -hold_us * still   # minus = nach unten
     else:
         off["V1"] = off["V2"] = heave * step
+        gate.clear()                             # nächstes Halten beginnt frisch
 
+    # Einbaurichtung, danach (nur beim Halten) die Laufgrenze prüfen
+    phys = {name: off[name] * dirs.get(name, 1) for name in THRUSTERS}
+    if holding:
+        phys.update(hold_gate({k: phys[k] for k in ("V1", "V2")}, hold_us, gate))
     out = {}
     for name, ch in THRUSTERS.items():
-        us = off[name] * dirs.get(name, 1)       # Einbaurichtung
+        us = phys[name]
         # Regel 2: rückwärts (aus Sicht des Propellers) höchstens «See»
         us = clamp(us, -min(step, REVERSE_MAX_US), step)
         out[ch] = int(round(NEUTRAL_US + us))
@@ -122,3 +160,7 @@ if __name__ == "__main__":
         print(f"{text:24}", mix_rov(*args, step=350, dirs=d))
     print(f"{'Tiefe halten 40, still':24}", mix_rov(0, 0, 0, 350, d, hold_us=40))
     print(f"{'Tiefe halten 40, halb':24}", mix_rov(0.5, 0, 0, 350, d, hold_us=40))
+    # Abschwächung bei Fahrt: Schub langsam hoch und wieder runter, Druck 50
+    g = {}
+    for s in (0, .2, .4, .45, .5, .45, .4, .3, .1, 0):
+        print(f"{'Tiefe halten 50, Schub ' + str(s):24}", mix_rov(s, 0, 0, 350, d, hold_us=50, gate=g)[2])
