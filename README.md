@@ -96,6 +96,7 @@ pi/
                               und Aufnahme (selbst erzeugt mit tools/make_sounds.py)
     tools/make_sounds.py    erzeugt die Töne rein rechnerisch, ohne fremde Tondateien
     tools/pwm_measure.py    misst das Motorsignal nach (Takt des PWM-Boards einmessen)
+    tools/langsam_test.py   Tischtest: wie langsam läuft ein Thruster zuverlässig (Protokoll in ~/rov-tests/)
       manifest.webmanifest, icon.png   damit die Seite als App auf den Homescreen kann
   mediamtx/mediamtx.yml   → /usr/local/etc/mediamtx.yml
   systemd/*.service       → /etc/systemd/system/ (Autostart der beiden Dienste)
