@@ -89,6 +89,7 @@ pi/
       index.html              Aufbau der Seite
       hud.css                 Aussehen
       app.js                  Hauptprogramm: Controller, Anzeigen, Einstellungen
+      motorsound.js           Motorgeräusch (aus dem 3D-Simulator übernommen, unverändert)
       video.js                Livebild per WebRTC (WHEP)
       stabilizer.js           digitale Bildstabilisierung
       recorder.js             Aufnahme direkt aufs iPad

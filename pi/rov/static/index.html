@@ -326,7 +326,26 @@
         <button data-set="sound" data-val="false">AUS</button>
         <button data-set="sound" data-val="true">EIN</button>
       </div>
-      <div class="help">Piepser beim Freigeben, Sperren, Aufnehmen und bei Alarm.</div>
+      <div class="help">Piepser beim Freigeben, Sperren, Aufnehmen und bei Alarm. AUS schaltet auch den Motorton stumm.</div>
+    </div>
+    <div class="row" data-tab="allgemein">
+      <div class="name">MOTORTON<button class="q" aria-label="Erklärung">?</button></div>
+      <div class="seg">
+        <button data-set="motorSound" data-val="false">AUS</button>
+        <button data-set="motorSound" data-val="true">EIN</button>
+      </div>
+      <div class="help">Man hört, wohin und wie stark gefahren wird: vorwärts gleichmässiges Brummen, rückwärts an- und abschwellend, auf steigender, ab fallender Ton, drehen Klopfen links bzw. rechts. Bleibt der Stick ruhig, wird er nach einer halben Sekunde leise. Nur bei freigegebenem Antrieb. Kommt nicht in Videoaufnahmen.</div>
+    </div>
+    <div class="row" data-tab="allgemein">
+      <div class="name">LAUTSTÄRKE<button class="q" aria-label="Erklärung">?</button></div>
+      <div class="seg">
+        <button data-set="motorVolume" data-val="0.2">20 %</button>
+        <button data-set="motorVolume" data-val="0.4">40 %</button>
+        <button data-set="motorVolume" data-val="0.6">60 %</button>
+        <button data-set="motorVolume" data-val="0.8">80 %</button>
+        <button data-set="motorVolume" data-val="1">100 %</button>
+      </div>
+      <div class="help">Lautstärke des Motortons.</div>
     </div>
     <div class="foot"><b>L1</b>/<b>R1</b> REITER &nbsp;·&nbsp; <b>STICK</b> WÄHLEN &nbsp;·&nbsp; <b class="sym">✕</b> BESTÄTIGEN &nbsp;·&nbsp; <b class="sym">○</b> SCHLIESSEN</div>
   </div>
@@ -408,6 +427,8 @@
 </div>
 
 <!-- type="module": erlaubt import/export zwischen den JS-Dateien -->
+<!-- Motorengeräusch (aus dem 3D-Simulator, unverändert übernommen): stellt window.ROVMotorSound bereit -->
+<script src="/static/motorsound.js"></script>
 <script type="module" src="/static/app.js"></script>
 </body>
 </html>

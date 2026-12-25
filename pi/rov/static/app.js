@@ -87,6 +87,8 @@ const state = {
   stab: store.get('stab', false),        // Stabilisierung an?
   touch: store.get('touch', false),      // Touch-Sticks eingeblendet?
   sound: store.get('sound', true),       // Töne an?
+  motorSound: store.get('motorSound', true),     // Motorgeräusch an? (Einstellungen > Allgemein)
+  motorVolume: store.get('motorVolume', 0.6),    // Lautstärke Motorgeräusch 0..1
   scifi: store.get('scifi', true),       // Filmeffekt (Streifen, dunkle Ecken, Fadenkreuz)?
   power: store.get('power', 0.5),        // Höchstleistung 0.25..1 (Einstellungen)
   expo: store.get('expo', 'mittel'),     // Feingefühl der Sticks (Einstellungen)
@@ -319,7 +321,41 @@ function stepPower(dir) {
   if (next !== state.power) setPower(next);
 }
 function toggleScifi() { state.scifi = !state.scifi; store.set('scifi', state.scifi); SFX.click(); updateMusic(); }
-function toggleSound() { state.sound = !state.sound; store.set('sound', state.sound); SFX.click(); updateMusic(); }
+function toggleSound() { state.sound = !state.sound; store.set('sound', state.sound); SFX.click(); updateMusic(); updateMotorSound(); }
+
+// ===== Motorgeräusch =====================================================
+// motorsound.js (aus dem Simulator) rechnet den Ton selbst im Browser aus. Er hat
+// einen eigenen Audio-Kanal neben Piepsern und Musik; ein eingebauter Begrenzer
+// verhindert Übersteuern. In Videoaufnahmen landet er nicht: Der Pi nimmt nur
+// das Kamerabild auf, und die iPad-Aufnahme enthält ebenfalls keinen Ton.
+const motorSound = window.ROVMotorSound
+  ? new window.ROVMotorSound({ volume: state.motorVolume, enabled: state.sound && state.motorSound })
+  : null;
+// Ein/Aus und Lautstärke übernehmen. Der Haupt-Schalter TON schaltet ihn mit stumm.
+function updateMotorSound() {
+  if (!motorSound) return;
+  motorSound.enable(state.sound && state.motorSound);
+  motorSound.volume(+state.motorVolume);
+  if (state.sound && state.motorSound) motorSound.unlock();
+}
+// Safari gibt Ton erst nach einer Berührung frei (der Controller zählt nicht).
+// unlock() kostet nichts: bei jeder Berührung aufrufen, das weckt den Ton auch
+// nach einem Anruf oder App-Wechsel wieder.
+for (const ev of ['pointerup', 'click']) document.addEventListener(ev, () => motorSound?.unlock(), true);
+// Bei jedem Bild: dieselben Werte, die an den Pi gehen. Gesperrt oder Verbindung
+// weg -> Nullen (still). Vorher mit der Drosselung malnehmen: «Tisch» klingt
+// leiser als «Voll». Im Aufbau «Tisch · 1» nur der Schub (dort läuft nur er).
+// «Tiefe halten» macht absichtlich keinen Ton.
+const THROTTLE_US = { tisch: 200, see: 350, voll: 500 };
+function feedMotorSound() {
+  if (!motorSound) return;
+  const live = state.armed && linkAlive();
+  const k = (THROTTLE_US[state.throttle] || 200) / 500;
+  const a = state.axes, tisch = state.drive?.mode !== 'rov';
+  motorSound.set(live
+    ? { surge: a.surge * k, yaw: tisch ? 0 : a.yaw * k, heave: tisch ? 0 : a.heave * k }
+    : { surge: 0, yaw: 0, heave: 0 });
+}
 
 // Fokus: Wunsch an den Pi schicken. Die Antwort kommt in onFocusReply().
 function setFocus(preset, point) {
@@ -654,6 +690,8 @@ function applySetting(key, val) {
   const toggles = { rot180: toggleRot, scifi: toggleScifi, sound: toggleSound, touch: toggleTouch };
   if (toggles[key]) { if (String(state[key]) !== val) toggles[key](); return; }
   // Stärke der Stabilisierung (ein/aus macht der Knopf STAB unten)
+  if (key === 'motorSound') { state.motorSound = val === 'true'; store.set('motorSound', state.motorSound); SFX.click(); updateMotorSound(); return; }
+  if (key === 'motorVolume') { state.motorVolume = +val; store.set('motorVolume', state.motorVolume); SFX.click(); updateMotorSound(); return; }
   if (key === 'stabLevel') { state.stabLevel = val; store.set('stabLevel', val); stabilizer.setLevel(val); SFX.click(); return; }
   state[key] = val; store.set(key, val); SFX.click();
 }
@@ -1096,6 +1134,7 @@ function render() {
   if (alarm && !state.shutdown && !state.rebooting && (!alarmWas || performance.now() - lastAlarmBeep > 2000)) { SFX.alarm(); lastAlarmBeep = performance.now(); }
   alarmWas = alarm;
 
+  feedMotorSound();   // Motorgeräusch nachführen (auch bei ruhigem Stick, sonst blendet er falsch aus)
   requestAnimationFrame(render);
 }
 requestAnimationFrame(render);
