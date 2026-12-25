@@ -7,12 +7,17 @@
 //   4. Alle Anzeigen (HUD) laufend aktualisieren.
 //
 // Belegung PS4-Controller (Safari, «Standard-Layout»):
-//   Linker Stick  vor/zurück   = SCHUB (vorwärts/rückwärts), links/rechts ohne Wirkung
-//   Rechter Stick links/rechts = DREHEN
-//   Rechter Stick vor/zurück   = HÖHE (auf/ab)
-//   Kleine Ausschläge zählen nicht (siehe STICK unten). Am rechten Stick wird die
-//   kleinere Richtung unterdrückt, solange sie klar kleiner ist als die grössere:
-//   Wer nur dreht, taucht nicht aus Versehen. Schräg gedrückt geht beides zugleich.
+//   Zwei Belegungen, umschaltbar mit STICK.layout (unten):
+//   «klassisch» (gilt jetzt):
+//     Linker Stick  vor/zurück   = SCHUB (vorwärts/rückwärts)
+//     Linker Stick  links/rechts = DREHEN
+//     Rechter Stick vor/zurück   = HÖHE (auf/ab), links/rechts ohne Wirkung
+//   «neu» (wird noch im Simulator verglichen):
+//     Linker Stick  vor/zurück   = SCHUB, links/rechts ohne Wirkung
+//     Rechter Stick links/rechts = DREHEN, vor/zurück = HÖHE. Die kleinere Richtung
+//     wird unterdrückt, solange sie klar kleiner ist als die grössere: Wer nur
+//     dreht, taucht nicht aus Versehen. Schräg gedrückt geht beides zugleich.
+//   Kleine Ausschläge zählen in beiden Belegungen nicht (Totzone, siehe STICK).
 //   △ Dreieck = Antrieb: 1 Sekunde HALTEN = freigeben, kurz drücken = sofort sperren
 //   OPTIONS   = Einstellungen öffnen/schliessen. Darin: linker Stick (oder
 //               Steuerkreuz) wählt, ✕ bestätigt, L1/R1 wechselt den Reiter,
@@ -33,6 +38,7 @@ import { PiFiles } from './files.js';
 // ===== Einstellungen ======================================================
 // Kleine Ausschläge ignorieren (gleiche Regel wie im Simulator). Werte leicht änderbar:
 const STICK = {
+  layout: 'klassisch',   // 'klassisch' oder 'neu' (siehe Kopf dieser Datei)
   deadzone: 0.12,    // Ausschläge unter 12 % gelten als 0, darüber beginnt es wieder bei 0
   lockRatio: 0.30,   // rechter Stick: Nebenrichtung unter 30 % der Hauptrichtung = 0 …
   lockSoft: 0.20,    // … und zwischen 30 % und 50 % weich (S-Kurve) wieder eingeblendet
@@ -777,8 +783,7 @@ function readPad() {
   if (state.booted) armButton(pressed[BTN.TRIANGLE], prevButtons[BTN.TRIANGLE]);
   if (state.booted && state.settingsOpen) stickNav(pad.axes[0] || 0, pad.axes[1] || 0);
   prevButtons = pressed;
-  // lx (linker Stick links/rechts) steuert nichts: links nur vor/zurück.
-  // Rechter Stick: links/rechts = Drehen, vor/zurück = Auf/Ab.
+  // Welche Achse was steuert, entscheidet die Hauptschleife je nach STICK.layout.
   return { name: pad.id, lx: pad.axes[0] || 0, ly: pad.axes[1] || 0, rx: pad.axes[2] || 0, ry: pad.axes[3] || 0 };
 }
 
@@ -847,8 +852,18 @@ class TouchStick {
   }
   draw() { this.knob.style.transform = `translate(${this.x * 55}px, ${this.y * 55}px)`; }
 }
-const joyL = new TouchStick($('joyL'), true);   // links: nur vor/zurück (Schub)
-const joyR = new TouchStick($('joyR'));         // rechts: Drehen und Auf/Ab
+// Touch-Sticks und Mini-Abbild oben passend zur Belegung einrichten:
+// «klassisch»: links frei (Schub + Drehen), rechts nur hoch/runter (Auf/Ab)
+// «neu»:       links nur hoch/runter (Schub), rechts frei (Drehen + Auf/Ab)
+const NEW_LAYOUT = STICK.layout === 'neu';
+const joyL = new TouchStick($('joyL'), NEW_LAYOUT);
+const joyR = new TouchStick($('joyR'), !NEW_LAYOUT);
+$('joyL').classList.toggle('vertical', NEW_LAYOUT);
+$('joyR').classList.toggle('vertical', !NEW_LAYOUT);
+$('stickL').classList.toggle('vertical', NEW_LAYOUT);
+$('stickR').classList.toggle('vertical', !NEW_LAYOUT);
+$('joyL').querySelector('span').textContent = NEW_LAYOUT ? 'SCHUB' : 'SCHUB / DREHEN';
+$('joyR').querySelector('span').textContent = NEW_LAYOUT ? 'DREHEN / AUF · AB' : 'AUF / AB';
 
 // Freigabe per Touch: Feld «ANTRIEB GESPERRT» in der Bildmitte 1 Sekunde halten.
 // Sperren: das Feld «ANTRIEB AKTIV» in der unteren Leiste antippen (wirkt sofort).
@@ -897,8 +912,13 @@ setInterval(() => {
   if (state.armed && (!state.source || !linkAlive())) disarm(!state.source ? 'KEINE EINGABE' : 'VERBINDUNG WEG');
 
   // Sticks -> Fahrbefehle. Minus bei ly/ry: Stick nach vorne liefert -1, wir wollen +1.
-  const [rx, ry] = axisLock(dz(s.rx), dz(s.ry));   // Totzone zuerst, dann Nebenrichtung dämpfen
-  const cmd = { surge: -shape(dz(s.ly)), yaw: shape(rx), heave: -shape(ry) };
+  let cmd;
+  if (NEW_LAYOUT) {
+    const [rx, ry] = axisLock(dz(s.rx), dz(s.ry));   // Totzone zuerst, dann Nebenrichtung dämpfen
+    cmd = { surge: -shape(dz(s.ly)), yaw: shape(rx), heave: -shape(ry) };
+  } else {
+    cmd = { surge: -shape(dz(s.ly)), yaw: shape(dz(s.lx)), heave: -shape(dz(s.ry)) };
+  }
   state.axes = state.armed ? cmd : { surge: 0, yaw: 0, heave: 0 };   // gesperrt -> immer 0
   state.preview = cmd;   // was gesendet würde – für die Anzeige, auch wenn gesperrt
 
@@ -963,8 +983,8 @@ function render() {
   // senkrecht = Höhe). Gelber Rahmen, wenn weder Controller noch Touch da ist.
   $('c-sticks').className = 'chip sticks' + (state.source ? '' : ' warn');
   const st = state.sticks;
-  $('stickL').firstElementChild.style.transform = `translate(0px, ${st.ly * 9}px)`;
-  $('stickR').firstElementChild.style.transform = `translate(${st.rx * 9}px, ${st.ry * 9}px)`;
+  $('stickL').firstElementChild.style.transform = `translate(${NEW_LAYOUT ? 0 : st.lx * 9}px, ${st.ly * 9}px)`;
+  $('stickR').firstElementChild.style.transform = `translate(${NEW_LAYOUT ? st.rx * 9 : 0}px, ${st.ry * 9}px)`;
 
   // Freigabe-Feld
   // Gesperrt: grosse Warnung in der Bildmitte. Frei: Feld in der unteren Leiste.

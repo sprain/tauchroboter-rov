@@ -40,7 +40,7 @@ Auf dem iPad öffnet man in Safari `http://rov.local:8080`. Die Seite holt das V
 - Galerie der Fotos und Videos auf dem Pi, mit «In Fotos sichern» und Löschen
 - Knöpfe zum sauberen Ausschalten und Neustarten des Pi
 
-Sticks (Controller und Touch): links vor/zurück = Schub, rechts links/rechts = Drehen, rechts vor/zurück = Auf/Ab. Kleine Ausschläge zählen nicht (Totzone 12 %), und am rechten Stick wird die kleinere Richtung unterdrückt, solange sie unter 30 % der grösseren liegt (bis 50 % weich eingeblendet, gleiche Werte wie im Simulator). Werte in `STICK` am Anfang von `app.js`.
+Sticks (Controller und Touch), Belegung «klassisch» (gilt): links vor/zurück = Schub, links links/rechts = Drehen, rechts vor/zurück = Auf/Ab. Kleine Ausschläge zählen nicht (Totzone 12 %). Eine zweite Belegung «neu» (links nur Schub, rechts Drehen und Auf/Ab, mit Unterdrückung der kleineren Richtung wie im Simulator) ist eingebaut, aber noch nicht aktiv: umschalten mit `STICK.layout` am Anfang von `app.js`.
 Belegung des Controllers: siehe Kopf von [`pi/rov/static/app.js`](pi/rov/static/app.js).
 
 ## Hardware

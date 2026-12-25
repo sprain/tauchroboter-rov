@@ -38,7 +38,7 @@
   <div class="chips">
     <!-- Die beiden Sticks als Mini-Abbild. Gelber Rahmen = keine Eingabe (weder Controller noch Touch) -->
     <div class="chip sticks" id="c-sticks" title="Eingabe">
-      <span class="v"><span class="stick vertical" id="stickL"><b></b></span><span class="stick" id="stickR"><b></b></span></span></div>
+      <span class="v"><span class="stick" id="stickL"><b></b></span><span class="stick vertical" id="stickR"><b></b></span></span></div>
     <!-- Antrieb: Balken mit Nullpunkt in der Mitte -->
     <div class="chip bar" data-axis="surge"><span class="k">SCHUB</span><span class="v"><span class="track"><i></i></span><span class="pct">0</span></span></div>
     <div class="chip bar" data-axis="yaw"><span class="k">DREHEN</span><span class="v"><span class="track"><i></i></span><span class="pct">0</span></span></div>
@@ -111,8 +111,9 @@
 
   <!-- Touch-Sticks (nur sichtbar, wenn TOUCH eingeschaltet ist) -->
   <div id="touch">
-    <div class="joy vertical" id="joyL"><b></b><span>SCHUB</span></div>
-    <div class="joy" id="joyR"><b></b><span>DREHEN / AUF · AB</span></div>
+    <!-- Beschriftung und «nur senkrecht» setzt app.js je nach Stick-Belegung -->
+    <div class="joy" id="joyL"><b></b><span>SCHUB / DREHEN</span></div>
+    <div class="joy vertical" id="joyR"><b></b><span>AUF / AB</span></div>
   </div>
 </main>
 
@@ -213,7 +214,7 @@
         <button data-set="drive.hold" data-val="false">AUS</button>
         <button data-set="drive.hold" data-val="true">AN</button>
       </div>
-      <div class="help">Nur im Aufbau ROV und bei scharfem Antrieb: Ist der rechte Stick nicht vor oder zurück gedrückt (reines Drehen zählt nicht), drücken die beiden senkrechten Thruster leicht nach unten, damit das ROV nicht aufsteigt. Bei schneller Fahrt wird der Druck schwächer.</div>
+      <div class="help">Nur im Aufbau ROV und bei scharfem Antrieb: Ist der rechte Stick nicht vor oder zurück gedrückt (Auf/Ab losgelassen), drücken die beiden senkrechten Thruster leicht nach unten, damit das ROV nicht aufsteigt. Bei schneller Fahrt wird der Druck schwächer.</div>
     </div>
     <div class="row" data-tab="antrieb">
       <div class="name">DRUCK<button class="q" aria-label="Erklärung">?</button></div>
@@ -264,7 +265,7 @@
         <button data-set="drive.yaw_dir" data-val="1">NORMAL</button>
         <button data-set="drive.yaw_dir" data-val="-1">UMGEKEHRT</button>
       </div>
-      <div class="help">Dreht das ROV bei rechtem Stick nach rechts nach links, sind H1 und H2 vertauscht: hier umkehren. Nur bei gesperrtem Antrieb.</div>
+      <div class="help">Dreht das ROV beim Steuern nach rechts stattdessen nach links, sind H1 und H2 vertauscht: hier umkehren. Nur bei gesperrtem Antrieb.</div>
     </div>
     <div class="row" data-tab="antrieb">
       <div class="name">DROSSELUNG<button class="q" aria-label="Erklärung">?</button></div>
