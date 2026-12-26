@@ -777,7 +777,11 @@ function applySetting(key, val) {
   if (key === 'ersatz') {
     // Das Laden der Simulation bremst die Seite kurz, darum nur bei gesperrtem Antrieb
     if (state.armed && val === 'true' && !sim) { toast('ERST ANTRIEB SPERREN'); SFX.alarm(); return; }
-    state.ersatz = val === 'true'; store.set('ersatz', state.ersatz); SFX.click(); toast(state.ersatz ? 'SIMULATION AN' : 'LIVEBILD'); return;
+    state.ersatz = val === 'true'; store.set('ersatz', state.ersatz); SFX.click();
+    // Deutlich warnen: Die Simulation schickt nichts an den Pi, aber die normalen
+    // Fahrbefehle gehen weiter hin. Ist ein Board dran, laufen die Motoren mit.
+    toast(!state.ersatz ? 'LIVEBILD' : state.telemetry?.dry_run ? 'SIMULATION AN' : 'SIMULATION · ACHTUNG: MOTOREN LAUFEN MIT');
+    return;
   }
   if (key === 'stabLevel') { state.stabLevel = val; store.set('stabLevel', val); stabilizer.setLevel(val); SFX.click(); return; }
   state[key] = val; store.set(key, val); SFX.click();
@@ -1085,7 +1089,11 @@ function syncErsatz() {
   }
   $('sim').classList.toggle('show', state.ersatz && !!sim);
   film.classList.toggle('show', filmOn);
-  $('ersatz-tag').textContent = filmOn ? 'ERSATZBILD · KEIN LIVEBILD' : sim ? 'SIMULATION · KEIN LIVEBILD' : 'SIMULATION WIRD GELADEN';
+  // Antrieb frei und PWM-Board dran: im Bild sagen, dass die echten Motoren mitlaufen
+  const motorsLive = state.armed && !state.telemetry?.dry_run;
+  $('ersatz-tag').textContent = (filmOn ? 'ERSATZBILD' : sim ? 'SIMULATION' : 'SIMULATION WIRD GELADEN')
+    + (motorsLive ? ' · ECHTE MOTOREN LAUFEN MIT' : ' · KEIN LIVEBILD');
+  $('ersatz-tag').classList.toggle('live', motorsLive);
   $('v-ersatz').textContent = filmOn ? 'ERSATZ' : 'SIM';
   if (filmOn) {
     if (!film.getAttribute('src')) film.src = film.dataset.src;
