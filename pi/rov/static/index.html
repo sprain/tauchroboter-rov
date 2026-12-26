@@ -46,6 +46,8 @@
     <!-- Tiefe und Wassertemperatur (warten auf den Drucksensor) -->
     <div class="chip" id="c-depth"><span class="k">TIEFE</span><span class="v" id="v-depth">--.- M</span></div>
     <div class="chip" id="c-water"><span class="k">WASSER</span><span class="v" id="v-water">--.- °C</span></div>
+    <!-- Lecksensor im Rohr: TROCKEN, FEUCHT (gelb) oder NASS (rot) -->
+    <div class="chip" id="c-leak"><span class="k">ROHR</span><span class="v" id="v-leak">--</span></div>
     <!-- Aufbau: TISCH (1 Thruster) oder ROV (4 Thruster), dazu «HALTEN», wenn Tiefe halten an ist -->
     <div class="chip" id="c-drive"><span class="k">AUFBAU</span><span class="v" id="v-drive">--</span></div>
   </div>
@@ -88,6 +90,12 @@
     <div id="armbar">
       <div class="state">ANTRIEB AKTIV</div>
       <div class="hint" id="armbarhint">△ = SOFORT SPERREN</div>
+    </div>
+    <!-- Lecksensor: gelbe Warnung bei Feuchtigkeit, roter Alarm bei Wasser im Rohr.
+         Antippen oder ✕ am Controller = Ton aus und Meldung weg (oben bleibt ROHR gelb/rot). -->
+    <div id="leakbar">
+      <div class="state" id="leak-title"></div>
+      <div class="hint" id="leak-hint"></div>
     </div>
     <!-- Rahmen an der Stelle, auf die per Tipp scharfgestellt wird -->
     <div id="focusmark"></div>
@@ -348,6 +356,13 @@
         <button data-set="motorVolume" data-val="1">100 %</button>
       </div>
       <div class="help">Lautstärke des Motortons.</div>
+    </div>
+    <div class="row" data-tab="allgemein">
+      <div class="name">LECKSENSOR<button class="q" aria-label="Erklärung">?</button></div>
+      <div class="seg">
+        <button data-set="leak" data-val="calibrate">EINMESSEN</button>
+      </div>
+      <div class="help">Merkt sich, wie sich die trockenen Fühler verhalten. Nur dann kann der Pi vor Feuchtigkeit warnen. Einmal nach dem Einbau und nach jeder Änderung am Fühler machen: Fühler gut trocknen, antippen, 5 Sekunden nicht berühren. Der Alarm bei Wasser geht auch ohne Einmessen. Ein ausgestecktes Kabel erkennt der Pi nicht: vor dem Tauchen mit nassem Finger testen.</div>
     </div>
     <div class="foot"><b>L1</b>/<b>R1</b> REITER &nbsp;·&nbsp; <b>STICK</b> WÄHLEN &nbsp;·&nbsp; <b class="sym">✕</b> BESTÄTIGEN &nbsp;·&nbsp; <b class="sym">○</b> SCHLIESSEN</div>
   </div>

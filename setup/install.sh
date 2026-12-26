@@ -46,7 +46,8 @@ sudo apt-get update
 # python3-venv: eigene Python-Umgebung für den Server
 # i2c-tools:    i2cdetect, um das PCA9685-Board zu finden
 # rpicam-apps-lite: rpicam-still für Fotos in voller Auflösung
-sudo apt-get install -y python3-venv i2c-tools rpicam-apps-lite curl
+# python3-lgpio: GPIO-Stifte lesen, für den Lecksensor (leck.py)
+sudo apt-get install -y python3-venv python3-lgpio i2c-tools rpicam-apps-lite curl
 
 # --- 2. I2C --------------------------------------------------------------
 say "I2C einschalten"

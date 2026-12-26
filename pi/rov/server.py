@@ -35,6 +35,9 @@ Neu (Version 2, Bedienseite mit HUD):
   - {"reboot": true}   -> Pi neu starten (Knopf «PI NEU STARTEN»).
   - {"video": "1080p30"} -> Video-Auflösung umstellen (siehe VIDEO_MODES). Die Wahl
     wird in settings.json gespeichert und nach jedem Neustart wieder eingestellt.
+  - Lecksensor: leck.py misst, leckwaechter.py beurteilt, das Ergebnis geht unter
+    "leak" mit den Messwerten ans iPad (trocken / feucht / nass).
+    {"leak": "calibrate"} -> trockenen Fühler einmessen (dauert 5 Sekunden).
 """
 import asyncio    # erlaubt, mehrere Dinge gleichzeitig zu tun (Web + Überwachung)
 import json       # Nachrichten vom iPad sind JSON-Text
@@ -48,6 +51,7 @@ import time       # Uhr für die Totmann-Schaltung
 from aiohttp import ClientSession, ClientTimeout, web   # Webserver + Web-Anfragen an MediaMTX
 
 from pca9685 import PCA9685   # unser Treiber aus pca9685.py
+from leckwaechter import Leckwaechter   # Wasser im Rohr?
 from mixer import CHANNELS, HOLD_US_CHOICES, THRUSTERS, mix_rov, mix_tisch   # Mischer
 
 # --- Einstellungen -------------------------------------------------------
@@ -354,6 +358,7 @@ async def telemetry_loop(ws):
             "video": video_mode,                    # aktuelle Video-Stufe, z.B. "1080p30"
             # Platzhalter für später: Tiefe, Wassertemperatur, Akku, Kompass.
             # None heisst für die Bedienseite «noch kein Sensor».
+            "leak": leck.stand(),                   # Lecksensor: trocken / feucht / nass
             "depth_m": None, "water_temp": None, "battery_v": None, "heading": None,
         }
         try:
@@ -533,6 +538,10 @@ async def ws_handler(request):
                 await ws.send_json({"type": "drive", "ok": err is None, "error": err,
                                     "drive": drive_state()})
 
+            # Lecksensor einmessen (Fühler muss trocken sein)
+            if data.get("leak") == "calibrate":
+                asyncio.create_task(leak_task(ws))
+
             if "video" in data:
                 asyncio.create_task(video_task(ws, data["video"]))
 
@@ -572,6 +581,32 @@ def save_settings(**changes):
     data = load_settings()
     data.update(changes)
     SETTINGS_FILE.write_text(json.dumps(data, indent=2))
+
+
+leck = Leckwaechter()   # wird beim Serverstart eingerichtet (siehe leck_dienst)
+
+
+async def leck_dienst(app):
+    """Lecksensor beim Serverstart ein-, beim Beenden ausschalten."""
+    saved = load_settings().get("leak_dry_ms")
+    if isinstance(saved, dict):                    # gemerkte Trockenwerte übernehmen
+        leck.trocken = {n: v for n, v in saved.items() if isinstance(v, (int, float)) and v > 0}
+    task = asyncio.create_task(leck.laufen())
+    yield
+    task.cancel()
+    await asyncio.gather(task, return_exceptions=True)   # warten, bis leck.py beendet ist
+
+
+async def leak_task(ws):
+    """Lecksensor einmessen und dem iPad melden, ob es geklappt hat."""
+    try:
+        save_settings(leak_dry_ms=await leck.einmessen())
+        reply = {"type": "leak", "ok": True}
+    except Exception as err:
+        print(f"Lecksensor einmessen: {err}", flush=True)
+        reply = {"type": "leak", "ok": False, "error": str(err)}
+    if not ws.closed:
+        await ws.send_json(reply)
 
 
 def load_drive():
@@ -780,6 +815,7 @@ app.router.add_get("/media/{folder}/{name}", get_media)        # Galerie: Datei 
 app.router.add_delete("/media/{folder}/{name}", delete_media)  # Galerie: Datei löschen
 app.router.add_static("/static/", HERE / "static")     # CSS und JavaScript
 app.cleanup_ctx.append(failsafe)       # Totmann beim Start ein-, beim Ende ausschalten
+app.cleanup_ctx.append(leck_dienst)    # Lecksensor starten und beim Ende stoppen
 app.cleanup_ctx.append(restore_video_mode)   # gemerkte Auflösung beim Start einstellen
 
 if __name__ == "__main__":

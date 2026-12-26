@@ -84,6 +84,8 @@ pi/
     server.py               Steuer-Server: Webseite, Fokus, Aufnahme, Fotos, Galerie
     mixer.py                Mischer: Sticks -> Thruster (Aufbau Tisch mit 1, ROV mit 4 Thrustern)
     pca9685.py              Treiber für das PWM-Board der Motoren
+    leck.py                 Lecksensor: misst an zwei blanken Drähten, ob Wasser im Rohr ist
+    leckwaechter.py         beurteilt die Messwerte: trocken, feucht (Warnung) oder nass (Alarm)
     requirements.txt        Python-Bibliotheken (aiohttp, smbus2)
     static/                 Bedienseite fürs iPad
       index.html              Aufbau der Seite

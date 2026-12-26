@@ -26,6 +26,7 @@
 //   R1        = Foto   (wie die Knöpfe auf dem Bildschirm: REC links, Foto rechts)
 //   ▢ Viereck = Bildstabilisierung ein/aus
 //   ○ Kreis   = Fokus AUTO
+//   ✕ Kreuz   = Meldung des Lecksensors bestätigen (Ton aus)
 //   Steuerkreuz hoch/runter = Fokus näher/weiter
 //   Steuerkreuz links/rechts = Leistung weniger/mehr (25/50/75/100 %)
 
@@ -174,6 +175,9 @@ const SFX = {
   click:  () => beep([1200], 0.03, 'sine', 0.05),
   alarm:  () => beep([440, 330, 440, 330], 0.15, 'sawtooth', 0.05),
   // Aufnahme: wie eine Videokamera – Start = zwei helle Pieptöne, Stopp = ein tiefer Ton
+  // Lecksensor: feucht = zwei ruhige Töne, nass = schnelle Sirene (klingt anders als «alarm»)
+  damp:   () => beep([660, 520], 0.22, 'triangle', 0.12),
+  wet:    () => beep([1100, 760, 1100, 760, 1100, 760], 0.11, 'square', 0.09),
   recOn:  () => playSample('recStart', () => beep([1320, 1320], 0.07, 'sine', 0.07)),
   recOff: () => playSample('recStop', () => beep([660], 0.22, 'sine', 0.07)),
   shutter: () => playSample('shutter', () => {}),   // ohne Datei: kein Ton
@@ -250,6 +254,7 @@ function connect() {
     if (msg.type === 'reboot') onRebootReply(msg);
     if (msg.type === 'photo') onPhotoReply(msg);
     if (msg.type === 'video') onVideoReply(msg);
+    if (msg.type === 'leak') onLeakReply(msg);
     if (msg.type === 'drive') {
       if (msg.drive) state.drive = msg.drive;
       if (msg.ok) toast('ANTRIEB: ' + driveText());
@@ -272,6 +277,62 @@ const send = (obj) => { if (wsOpen()) ws.send(JSON.stringify(obj)); };
 
 // Latenz messen: Zeitstempel hinschicken, der Pi schickt ihn sofort zurück
 setInterval(() => send({ ping: performance.now() }), PING_MS);
+
+// ===== Lecksensor =========================================================
+// Der Pi meldet jede Sekunde: trocken, feucht (Warnung) oder nass (Alarm).
+// «Bestätigen» stellt nur den Ton ab und nimmt die Meldung aus dem Bild. Sie
+// kommt wieder, wenn es schlimmer wird oder ein weiterer Fühler anschlägt.
+const LEAK_LEVEL = { trocken: 0, feucht: 1, nass: 2 };
+let leakAck = 0, leakAckWhere = [];      // bis zu welcher Stufe / welche Fühler bestätigt
+let leakShown = '', lastLeakBeep = 0;    // was gerade im Bild steht (für den Ton beim Erscheinen)
+const leakLevel = () => LEAK_LEVEL[state.telemetry?.leak?.state] ?? 0;
+function ackLeak() {
+  if (!leakShown) return;
+  leakAck = leakLevel(); leakAckWhere = [...state.telemetry.leak.where]; SFX.click();
+}
+$('leakbar').onclick = ackLeak;
+function calibrateLeak() {
+  if (state.leakBusy) return;
+  if (!linkAlive()) { toast('KEINE VERBINDUNG'); return; }
+  state.leakBusy = true; SFX.click(); send({ leak: 'calibrate' });
+  toast('LECKSENSOR MISST 5 S …');
+  setTimeout(() => { state.leakBusy = false; }, 8000);   // falls keine Antwort kommt
+}
+function onLeakReply(msg) {
+  state.leakBusy = false;
+  if (msg.ok) { toast('LECKSENSOR EINGEMESSEN'); SFX.click(); }
+  else {
+    toast(/nass|feucht/.test(msg.error) ? 'FÜHLER ZUERST TROCKNEN' : 'LECKSENSOR: KEINE MESSWERTE');
+    SFX.alarm();
+  }
+}
+function renderLeak(alive) {
+  const leak = state.telemetry?.leak;
+  const level = alive && leak ? leakLevel() : 0;
+  // Blass = keine Messwerte oder noch nicht eingemessen (dann nur Alarm, keine Warnung)
+  chip('leak', !leak?.state ? '--' : leak.state.toUpperCase(),
+       level === 2 ? 'bad' : level === 1 ? 'warn' : leak?.calibrated ? '' : 'off');
+  if (alive && leak?.state === 'trocken') { leakAck = 0; leakAckWhere = []; }   // wieder trocken: von vorn
+  const fresh = level > leakAck || (level > 0 && level === leakAck && leak.where.some((w) => !leakAckWhere.includes(w)));
+  const show = state.booted && fresh;
+  $('leakbar').classList.toggle('show', show);
+  if (!show) { leakShown = ''; return; }
+  const where = leak.where.join(' + ').toUpperCase();
+  const wet = level === 2;
+  $('leakbar').classList.toggle('wet', wet);
+  $('leak-title').textContent = wet ? 'WASSER IM ROHR · ' + where : 'FEUCHTIGKEIT IM ROHR · ' + where;
+  $('leak-hint').textContent = (wet ? 'SOFORT AUFTAUCHEN' : 'BEOBACHTEN, IM ZWEIFEL AUFTAUCHEN')
+    + (state.source === 'CONTROLLER' ? '  ·  ✕ = TON AUS' : '  ·  TIPPEN = TON AUS');
+  const now = performance.now();
+  const key = level + where;
+  if (key !== leakShown) {                       // neu erschienen: Ton und Vibration
+    leakShown = key; lastLeakBeep = now;
+    if (wet) { SFX.wet(); rumble(1, 600); } else { SFX.damp(); rumble(0.4, 250); }
+  } else if (now - lastLeakBeep > (wet ? 1500 : 15000)) {   // Alarm dauernd, Warnung nur ab und zu
+    lastLeakBeep = now;
+    if (wet) { SFX.wet(); rumble(1, 300); } else SFX.damp();
+  }
+}
 
 // ===== Aktionen (Knöpfe, Controller-Tasten) ===============================
 function arm() {
@@ -411,7 +472,7 @@ function focusAt(ev) {
 // verschwindet das Feld unter dem Finger, und das Loslassen landet sonst aufs
 // Bild) und Wischbewegungen.
 const TAP_MAX_MS = 450, TAP_MAX_MOVE = 12;
-const ON_CONTROL = 'button, #arm, #armbar, #gallery, #powerbtns';
+const ON_CONTROL = 'button, #leakbar, #arm, #armbar, #gallery, #powerbtns';
 let tapStart = null;   // { t, x, y } beim Aufsetzen des Fingers, null = kein gültiger Start
 $('stage').addEventListener('pointerdown', (ev) => {
   tapStart = ev.target.closest(ON_CONTROL) ? null : { t: performance.now(), x: ev.clientX, y: ev.clientY };
@@ -689,6 +750,7 @@ $('c-test').onclick = () => { disarm(); location.reload(); };
 function applySetting(key, val) {
   if (key === 'power') return setPower(+val);
   if (key === 'videoMode') return setVideoMode(val);
+  if (key === 'leak') return calibrateLeak();
   // Drosselung: gilt auf dem Pi (der prüft auch, dass kein Motor läuft)
   if (key === 'throttle') {
     if (state.armed) { toast('ERST ANTRIEB SPERREN'); SFX.alarm(); return; }
@@ -806,6 +868,7 @@ const BUTTON_ACTIONS = {
   [BTN.OPTIONS]: toggleSettings,
   [BTN.SQUARE]: toggleStab,
   [BTN.CIRCLE]: () => setFocus('auto'),
+  [BTN.CROSS]: () => ackLeak(),
   [BTN.UP]: () => stepFocus(+1),     // näher
   [BTN.DOWN]: () => stepFocus(-1),   // weiter weg
   [BTN.LEFT]: () => stepPower(-1),   // weniger Leistung
@@ -1023,7 +1086,8 @@ function render() {
   chip('depth', t.depth_m != null ? t.depth_m.toFixed(1) + ' M' : '--.- M', t.depth_m == null ? 'off' : '');
   chip('water', t.water_temp != null ? t.water_temp.toFixed(1) + ' °C' : '--.- °C', t.water_temp == null ? 'off' : '');
 
-  // Antriebsbalken
+  renderLeak(alive);   // Lecksensor: Anzeige oben, Warnung und Alarm im Bild
+
   // Antriebsbalken. Gesperrt: blass zeigen, was der Stick *würde* (es geht nichts an die Motoren).
   for (const el of document.querySelectorAll('.bar')) {
     const v = (state.armed ? state.axes : state.preview || state.axes)[el.dataset.axis];
@@ -1095,7 +1159,7 @@ function render() {
   });
   for (const b of document.querySelectorAll('#settings [data-set]')) {
     b.classList.toggle('on', settingValue(b.dataset.set) === b.dataset.val);
-    b.classList.toggle('busy', b.dataset.set === 'videoMode' && state.videoBusy === b.dataset.val);
+    b.classList.toggle('busy', (b.dataset.set === 'videoMode' && state.videoBusy === b.dataset.val) || (b.dataset.set === 'leak' && !!state.leakBusy));
   }
   for (const b of document.querySelectorAll('#focus button')) {
     b.classList.toggle('on', b.dataset.focus === state.focus && !state.focusBusy);
@@ -1170,7 +1234,7 @@ async function waitFor(check, maxMs) {
 // Jede Prüfung ist eine Zeile in der Tafel: Name, Detail (z.B. Adresse) und
 // ein Status-Abzeichen. Während geprüft wird, blinkt «PRÜFE …»; danach
 // erscheint OK (grün), ein Hinweis (gelb) oder GESPERRT (rot).
-const BOOT_STEPS = 5;                 // Anzahl Zeilen (für den Fortschrittsbalken)
+const BOOT_STEPS = 6;                 // Anzahl Zeilen (für den Fortschrittsbalken)
 let bootDone = 0;
 function bootRow(label) {
   const row = document.createElement('div');
@@ -1203,6 +1267,9 @@ async function boot() {
     (ok) => ok ? `${video.videoWidth}×${video.videoHeight}` : 'WEBRTC');
   await check('PI-SENSOREN', () => !!state.telemetry, 2000, 'OK', 'KEINE DATEN',
     (ok) => ok && state.telemetry.cpu_temp != null ? `${Math.round(state.telemetry.cpu_temp)} °C` : '');
+  // Lecksensor: gut ist nur «eingemessen und trocken». Alles andere erscheint gelb.
+  await check('LECKSENSOR', () => state.telemetry?.leak?.state === 'trocken' && state.telemetry.leak.calibrated, 2500, 'TROCKEN',
+    'PRÜFEN', () => { const l = state.telemetry?.leak; return !l?.state ? 'KEINE DATEN' : l.state !== 'trocken' ? l.state.toUpperCase() : l.calibrated ? '' : 'EINMESSEN'; });
   await check('EINGABE', () => !!currentPad() || state.touch, 1500, 'BEREIT', 'TASTE DRÜCKEN',
     () => currentPad() ? 'CONTROLLER' : state.touch ? 'TOUCH' : 'CONTROLLER / TOUCH');
   const arm = bootRow('ANTRIEB');

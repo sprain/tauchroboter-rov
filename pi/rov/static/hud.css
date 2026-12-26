@@ -292,6 +292,18 @@ body {
 #armbar .state { font-size: 15px; letter-spacing: .2em; white-space: nowrap; }
 #armbar .hint { font-size: 8px; letter-spacing: .15em; opacity: .75; margin-top: 1px; white-space: nowrap; }
 
+/* Lecksensor: Meldung im Bild. Gelb = Feuchtigkeit, rot = Wasser im Rohr */
+#leakbar {
+  position: absolute; left: 50%; top: 25%; transform: translateX(-50%); z-index: 4;
+  display: none; text-align: center; padding: 10px 30px; cursor: pointer; white-space: nowrap;
+  color: #241400; background: var(--amber); box-shadow: 0 0 24px var(--amber);
+}
+#leakbar.show { display: block; }
+#leakbar.wet { color: #fff; background: #c8102a; box-shadow: 0 0 40px var(--red); animation: leakpulse .8s infinite; }
+#leakbar .state { font-size: 20px; letter-spacing: .2em; }
+#leakbar .hint { font-size: 11px; letter-spacing: .12em; margin-top: 4px; }
+@keyframes leakpulse { 50% { background: #7a0717; } }
+
 /* Mitte der unteren Leiste: Aufnahme und Foto nebeneinander, gleich gross.
    Die zugehörigen Einstellungen stehen aussen daneben, zweizeilig. */
 #capture { justify-self: center; display: flex; gap: 14px; align-items: center; }
