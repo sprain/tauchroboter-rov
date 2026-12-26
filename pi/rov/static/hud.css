@@ -119,9 +119,9 @@ body {
   background: repeating-linear-gradient(0deg, #021014 0 3px, #031a20 3px 6px);
 }
 #novideo.hidden { display: none; }
-/* Ersatzbild (Tisch-Test): deckt das Video ab, gut sichtbar beschriftet */
-#ersatz { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: none; pointer-events: none; }
-#ersatz.show { display: block; }
+/* Simulation oder Ersatzfilm (Tisch-Test): deckt das Video ab, gut sichtbar beschriftet */
+#sim, #ersatz { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: none; pointer-events: none; }
+#sim.show, #ersatz.show { display: block; }
 #ersatz-tag {
   position: absolute; left: 50%; top: 14px; transform: translateX(-50%); display: none;
   padding: 3px 10px; border: 1px solid var(--amber); color: var(--amber);

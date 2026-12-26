@@ -92,6 +92,9 @@ pi/
       hud.css                 Aussehen
       app.js                  Hauptprogramm: Controller, Anzeigen, Einstellungen
       motorsound.js           Motorgeräusch (aus dem 3D-Simulator übernommen, unverändert)
+      sim/                    Simulation statt Kamerabild für Tests am Tisch: 3D-See aus dem
+                              Simulator, gesteuert mit den Sticks (three.js liegt bei, MIT-Lizenz)
+      ersatz.mp4              Filmschleife als Reserve, falls das Gerät kein 3D kann
       video.js                Livebild per WebRTC (WHEP)
       stabilizer.js           digitale Bildstabilisierung
       recorder.js             Aufnahme direkt aufs iPad

@@ -85,7 +85,7 @@ const store = {
 const state = {
   armed: false,                          // Antrieb freigegeben?
   rot180: store.get('rot180', false),    // Bild gedreht?
-  ersatz: store.get('ersatz', false),    // Ersatzbild statt Kamerabild (Tisch-Test)?
+  ersatz: store.get('ersatz', false),    // Simulation statt Kamerabild (Tisch-Test)?
   stab: store.get('stab', false),        // Stabilisierung an?
   touch: store.get('touch', false),      // Touch-Sticks eingeblendet?
   sound: store.get('sound', true),       // Töne an?
@@ -774,7 +774,11 @@ function applySetting(key, val) {
   if (key === 'motorSound') { state.motorSound = val === 'true'; store.set('motorSound', state.motorSound); SFX.click(); updateMotorSound(); return; }
   if (key === 'motorVolume') { state.motorVolume = +val; store.set('motorVolume', state.motorVolume); SFX.click(); updateMotorSound(); return; }
   // Ersatzbild statt Kamera (nur Anzeige auf diesem iPad, gemerkt)
-  if (key === 'ersatz') { state.ersatz = val === 'true'; store.set('ersatz', state.ersatz); SFX.click(); toast(state.ersatz ? 'ERSATZBILD AN' : 'LIVEBILD'); return; }
+  if (key === 'ersatz') {
+    // Das Laden der Simulation bremst die Seite kurz, darum nur bei gesperrtem Antrieb
+    if (state.armed && val === 'true' && !sim) { toast('ERST ANTRIEB SPERREN'); SFX.alarm(); return; }
+    state.ersatz = val === 'true'; store.set('ersatz', state.ersatz); SFX.click(); toast(state.ersatz ? 'SIMULATION AN' : 'LIVEBILD'); return;
+  }
   if (key === 'stabLevel') { state.stabLevel = val; store.set('stabLevel', val); stabilizer.setLevel(val); SFX.click(); return; }
   state[key] = val; store.set(key, val); SFX.click();
 }
@@ -1057,13 +1061,36 @@ function driveText() {
   return d.mode === 'rov' ? 'ROV' + (d.hold ? ' · HALTEN ' + d.hold_us : '') : 'TISCH';
 }
 
-// Ersatzbild (Simulator-Schleife): erst beim Einschalten laden, beim Ausschalten anhalten
+// Ersatzbild: der 3D-See aus dem Simulator, gesteuert mit den gleichen Fahrbefehlen,
+// die auch an den Pi gehen. Wird erst beim Einschalten geladen (sim/simulation.js).
+// Kann das Gerät kein 3D, läuft stattdessen die Filmschleife ersatz.mp4.
+const SIM_LIMIT_US = { tisch: 200, see: 350, voll: 500 };   // wie THROTTLE_STEPS in server.py
+let sim = null, simLoad = null, simFailed = false;
+function simCommand() {
+  const d = state.drive || {};
+  return { ...state.axes, armed: state.armed, limit: SIM_LIMIT_US[state.throttle] || SIM_LIMIT_US.tisch,
+           holdUs: d.hold ? d.hold_us : 0 };
+}
 function syncErsatz() {
-  const v = $('ersatz');
-  if (state.ersatz) {
-    if (!v.getAttribute('src')) v.src = v.dataset.src;
-    if (v.paused) v.play().catch(() => {});   // Safari: läuft stumm auch ohne Berührung
-  } else if (!v.paused) v.pause();
+  const film = $('ersatz'), filmOn = state.ersatz && simFailed;
+  if (state.ersatz && !simLoad) {
+    simLoad = import('./sim/simulation.js')
+      .then((m) => m.startSimulation($('sim'), simCommand))
+      .then((s) => { sim = s; })
+      .catch((e) => { console.warn('Simulation:', e); simFailed = true; });
+  }
+  if (sim) {
+    if (state.ersatz && !$('sim').classList.contains('show')) sim.reset();   // beim Einschalten zurück zum Steg
+    sim.run(state.ersatz);
+  }
+  $('sim').classList.toggle('show', state.ersatz && !!sim);
+  film.classList.toggle('show', filmOn);
+  $('ersatz-tag').textContent = filmOn ? 'ERSATZBILD · KEIN LIVEBILD' : sim ? 'SIMULATION · KEIN LIVEBILD' : 'SIMULATION WIRD GELADEN';
+  $('v-ersatz').textContent = filmOn ? 'ERSATZ' : 'SIM';
+  if (filmOn) {
+    if (!film.getAttribute('src')) film.src = film.dataset.src;
+    if (film.paused) film.play().catch(() => {});   // Safari: läuft stumm auch ohne Berührung
+  } else if (!film.paused) film.pause();
 }
 
 // ===== Anzeigen zeichnen (so oft der Bildschirm neu malt) =================
@@ -1095,7 +1122,9 @@ function render() {
 
   // Tiefe und Wassertemperatur (noch ohne Sensor)
   // Tiefe und Wassertemperatur (noch ohne Sensor: «--», blass)
-  chip('depth', t.depth_m != null ? t.depth_m.toFixed(1) + ' M' : '--.- M', t.depth_m == null ? 'off' : '');
+  // Bei laufender Simulation: Tiefe aus der Simulation, gelb, damit sie niemand für echt hält
+  if (state.ersatz && sim) chip('depth', sim.depth.toFixed(1) + ' M', 'warn');
+  else chip('depth', t.depth_m != null ? t.depth_m.toFixed(1) + ' M' : '--.- M', t.depth_m == null ? 'off' : '');
   chip('water', t.water_temp != null ? t.water_temp.toFixed(1) + ' °C' : '--.- °C', t.water_temp == null ? 'off' : '');
 
   renderLeak(alive);   // Lecksensor: Anzeige oben, Warnung und Alarm im Bild
@@ -1199,10 +1228,10 @@ function render() {
   const alarm = state.booted && !alive && !searching;
   // Ersatzbild an: zählt als Bild (kein «KEIN VIDEOSIGNAL»), ist aber deutlich beschriftet
   const noVideo = !state.ersatz && !(link.state === 'ok' && video.readyState >= 2);
-  $('ersatz').classList.toggle('show', state.ersatz);
   syncErsatz();
   $('ersatz-tag').classList.toggle('show', state.ersatz);
   $('c-ersatz').classList.toggle('show', state.ersatz);
+  $('c-vid').style.display = state.ersatz ? 'none' : '';   // Livebild-Werte sagen dann nichts aus, gibt oben Platz
 
   // ----- Bildmitte: immer nur EIN Inhalt, das Wichtigste gewinnt -----
   //   1. Verbindung zum ROV verloren
