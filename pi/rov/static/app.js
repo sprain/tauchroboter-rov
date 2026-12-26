@@ -777,10 +777,12 @@ function applySetting(key, val) {
   if (key === 'ersatz') {
     // Das Laden der Simulation bremst die Seite kurz, darum nur bei gesperrtem Antrieb
     if (state.armed && val === 'true' && !sim) { toast('ERST ANTRIEB SPERREN'); SFX.alarm(); return; }
+    // Beim Ausschalten sperren: sonst liefe ein noch gehaltener Stick gleich echt los
+    if (val === 'false' && state.armed) disarm('SIMULATION AUS · ANTRIEB GESPERRT');
+    send({ sim: val === 'true' });
     state.ersatz = val === 'true'; store.set('ersatz', state.ersatz); SFX.click();
-    // Deutlich warnen: Die Simulation schickt nichts an den Pi, aber die normalen
-    // Fahrbefehle gehen weiter hin. Ist ein Board dran, laufen die Motoren mit.
-    toast(!state.ersatz ? 'LIVEBILD' : state.telemetry?.dry_run ? 'SIMULATION AN' : 'SIMULATION · ACHTUNG: MOTOREN LAUFEN MIT');
+    // Der Pi hält alle Motoren auf Stopp, solange die Simulation läuft
+    if (state.armed && !state.ersatz) { /* schon oben gesperrt */ } else toast(state.ersatz ? 'SIMULATION AN · MOTOREN AUS' : 'LIVEBILD');
     return;
   }
   if (key === 'stabLevel') { state.stabLevel = val; store.set('stabLevel', val); stabilizer.setLevel(val); SFX.click(); return; }
@@ -1055,7 +1057,11 @@ setInterval(() => {
   // Senden. m1 = Schub, damit der Tischtest mit einem Motor weiter klappt.
   // Ohne Eingabe wird nichts gesendet -> der Pi stoppt nach 0,5 s von selbst.
   // armed sagt dem Pi, ob der Antrieb scharf ist: Nur dann darf «Tiefe halten» drücken.
-  if (state.source) send({ m1: state.axes.surge, ...state.axes, armed: state.armed });
+  // sim: Simulation läuft -> der Pi lässt alle Motoren auf Stopp (doppelte Sicherung,
+  // zusätzlich zur Meldung beim Umschalten).
+  if (state.source) send({ m1: state.axes.surge, ...state.axes, armed: state.armed, sim: state.ersatz });
+  // Pi kennt den Simulations-Zustand nicht (z.B. nach Neuladen oder Server-Neustart): melden
+  if (state.telemetry && state.telemetry.sim !== undefined && state.telemetry.sim !== state.ersatz) send({ sim: state.ersatz });
 }, 1000 / SEND_HZ);
 
 // Kurztext für Aufbau-Anzeige und Meldungen, z.B. «ROV · HALTEN 40»
@@ -1089,11 +1095,9 @@ function syncErsatz() {
   }
   $('sim').classList.toggle('show', state.ersatz && !!sim);
   film.classList.toggle('show', filmOn);
-  // Antrieb frei und PWM-Board dran: im Bild sagen, dass die echten Motoren mitlaufen
-  const motorsLive = state.armed && !state.telemetry?.dry_run;
+  // Bestätigt der Pi die Sperre, steht «MOTOREN AUS»; sonst (noch) «KEIN LIVEBILD»
   $('ersatz-tag').textContent = (filmOn ? 'ERSATZBILD' : sim ? 'SIMULATION' : 'SIMULATION WIRD GELADEN')
-    + (motorsLive ? ' · ECHTE MOTOREN LAUFEN MIT' : ' · KEIN LIVEBILD');
-  $('ersatz-tag').classList.toggle('live', motorsLive);
+    + (state.telemetry?.sim ? ' · MOTOREN AUS' : ' · KEIN LIVEBILD');
   $('v-ersatz').textContent = filmOn ? 'ERSATZ' : 'SIM';
   if (filmOn) {
     if (!film.getAttribute('src')) film.src = film.dataset.src;

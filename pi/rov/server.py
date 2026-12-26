@@ -14,6 +14,11 @@ Neu (Version 2, Bedienseite mit HUD):
     kommen mit. Der Mischer (mixer.py) rechnet daraus die Pulsbreiten:
     im Aufbau «tisch» nur Kanal 0 = Schub, im Aufbau «rov» alle vier Thruster
     mit den Regeln aus dem Simulator. "m1" allein (alte Bedienseite) gilt als Schub.
+  - {"sim": true} / {"sim": false} -> Simulation auf dem iPad (Ersatzbild) ein/aus.
+    Solange sie an ist, bekommen ALLE Motoren nur «Stopp», egal was sonst kommt
+    (auch freigegeben, auch «Tiefe halten», auch nach Neuladen der Seite).
+    Nach dem Ausschalten bleibt es bei «Stopp», bis die Seite einmal «gesperrt»
+    meldet: So läuft nichts mit einem noch gehaltenen Stick los.
   - {"drive": {"mode": "rov"}} usw. -> Aufbau, «Tiefe halten» und Richtungen
     einstellen (siehe drive_change). Aufbau und Richtungen nur bei stehendem Antrieb.
   - {"ping": 123.4} -> der Server antwortet sofort {"type": "pong", "t": 123.4}.
@@ -71,6 +76,8 @@ FAILSAFE_S = 0.5      # so lange ohne Befehl -> alles aus
 # Gemerkt (settings.json) werden nur «Tiefe halten» und die Richtungen,
 # denn die gehören zum gebauten ROV.
 mode = "tisch"
+sim_on = False        # Simulation auf dem iPad läuft: Motoren bleiben auf Stopp
+sim_wait_disarm = False   # Simulation eben aus: Stopp, bis die Seite «gesperrt» meldet
 hold_gate_state = {}  # «Tiefe halten»: läuft der Druck je senkrechtem Thruster gerade? (siehe mixer.hold_gate)
 drive = {
     "hold": False,                       # «Tiefe halten» an/aus
@@ -166,6 +173,15 @@ def num(data, key):
 
 def motor_outputs(data):
     """Nachricht vom iPad -> {Kanal: µs} für alle vier Kanäle."""
+    global sim_wait_disarm
+    # Simulation: Motoren nie ansprechen. Gilt, wenn der Server sie als an kennt
+    # ODER die Nachricht selbst sim=true trägt (falls die Meldung noch unterwegs ist).
+    if sim_on or data.get("sim") is True:
+        return {ch: NEUTRAL_US for ch in CHANNELS}
+    if sim_wait_disarm:
+        if data.get("armed") is True:
+            return {ch: NEUTRAL_US for ch in CHANNELS}
+        sim_wait_disarm = False                # Seite meldet gesperrt: wieder normal
     step = THROTTLE_STEPS[throttle]
     surge = num(data, "surge") if "surge" in data else num(data, "m1")
     if mode == "tisch":
@@ -356,6 +372,7 @@ async def telemetry_loop(ws):
             "focus": focus,                         # aktuelle Fokus-Stufe
             "throttle": throttle,                   # aktuelle Drosselung
             "drive": drive_state(),                 # Aufbau, Tiefe halten, Richtungen
+            "sim": sim_on,                          # Simulation an = Motoren gesperrt
             # Aufnahme: läuft sie, seit wie vielen Sekunden, wie viel Platz frei
             "recording": rec_started is not None,
             "rec_seconds": int(time.monotonic() - rec_started) if rec_started else 0,
@@ -486,7 +503,7 @@ async def index(request):
 
 async def ws_handler(request):
     """Dauerverbindung zum iPad. Läuft, solange die Bedienseite offen ist."""
-    global last_cmd, last_nonzero, throttle
+    global last_cmd, last_nonzero, throttle, sim_on, sim_wait_disarm
     # heartbeat=2: alle 2 s ein Lebenszeichen; antwortet das iPad nicht, wird getrennt
     ws = web.WebSocketResponse(heartbeat=2)
     await ws.prepare(request)
@@ -536,6 +553,15 @@ async def ws_handler(request):
                     throttle = want
                     print(f"Drosselung: {throttle} (±{THROTTLE_STEPS[throttle]} µs)", flush=True)
                     await ws.send_json({"type": "throttle", "ok": True, "throttle": throttle})
+
+            # Simulation ein/aus (siehe Kopf der Datei)
+            if "sim" in data and isinstance(data["sim"], bool) and data["sim"] != sim_on:
+                sim_on = data["sim"]
+                if sim_on:
+                    all_neutral()
+                else:
+                    sim_wait_disarm = True
+                print(f"Simulation {'an: Motoren bleiben auf Stopp' if sim_on else 'aus'}", flush=True)
 
             # Antrieb: Aufbau (Tisch/ROV), Tiefe halten, Richtungen
             if "drive" in data:

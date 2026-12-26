@@ -128,7 +128,6 @@ body {
   background: rgba(0,0,0,.45); font-size: 11px; letter-spacing: .25em; pointer-events: none;
 }
 #ersatz-tag.show { display: block; }
-#ersatz-tag.live { border-color: var(--red, #ff4d4d); color: var(--red, #ff4d4d); }   /* Motoren laufen wirklich mit */
 #novideo.notext { color: transparent; }
 
 /* Filmeffekt: feine Linien wie bei einem alten Monitor + dunkle Ecken.
