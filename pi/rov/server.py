@@ -74,7 +74,10 @@ mode = "tisch"
 hold_gate_state = {}  # «Tiefe halten»: läuft der Druck je senkrechtem Thruster gerade? (siehe mixer.hold_gate)
 drive = {
     "hold": False,                       # «Tiefe halten» an/aus
-    "hold_us": 40,                       # Druck nach unten in µs (siehe HOLD_US_CHOICES)
+    "hold_us": 60,                       # Druck nach unten in µs (siehe HOLD_US_CHOICES).
+                                         # 60 = wie der Simulator (Rohr umgedreht, ~103 g Auftrieb,
+                                         # Tiefe halten 115 g = ~57 g je Hub-Thruster, rückwärts
+                                         # laut Schubtabelle ~1 g pro µs). Geschätzt, im Wasser einstellen.
     "dirs": {k: 1 for k in THRUSTERS},   # Einbaurichtung je Thruster: +1 / -1
     "yaw_dir": 1,                        # -1 = Drehen umkehren
 }
