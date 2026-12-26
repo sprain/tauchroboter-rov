@@ -83,6 +83,8 @@ pi/
   rov/                    → kommt auf dem Pi nach ~/rov
     server.py               Steuer-Server: Webseite, Fokus, Aufnahme, Fotos, Galerie
     mixer.py                Mischer: Sticks -> Thruster (Aufbau Tisch mit 1, ROV mit 4 Thrustern)
+    motoren.py              Motorausgang mit Wächter: stoppt, wenn Befehle ausbleiben oder etwas hängt
+    motoren_stopp.py        Not-Stopp, läuft nach jedem Ende oder Absturz des Servers
     pca9685.py              Treiber für das PWM-Board der Motoren
     leck.py                 Lecksensor: misst an zwei blanken Drähten, ob Wasser im Rohr ist
     leckwaechter.py         beurteilt die Messwerte: trocken, feucht (Warnung) oder nass (Alarm)
@@ -164,6 +166,17 @@ vcgencmd measure_temp                   # Temperatur des Pi
 ```
 
 Fotos liegen in `~/photos`, Videos in `~/recordings`.
+
+## Notfälle testen
+
+`tests/notfaelle/` spielt Notfälle durch, ohne Pi und ohne Motor: Verbindung weg, Absturz, Wackelkontakt am PWM-Board, zwei Geräte, Simulation, Leck. Ein nachgebildetes PWM-Board zeichnet auf, was die Motoren tun würden.
+
+```bash
+python3 -m venv venv && venv/bin/pip install -r pi/rov/requirements.txt
+venv/bin/python tests/notfaelle/notfaelle.py       # Server, rund 90 Sekunden
+```
+
+`bedienseite.py` im selben Ordner prüft zusätzlich die Bedienseite in einem Browser (braucht `playwright`).
 
 ## Nicht im Repo
 

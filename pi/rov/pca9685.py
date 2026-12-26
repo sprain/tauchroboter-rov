@@ -29,7 +29,8 @@ class PCA9685:
     # Registeradressen aus dem Datenblatt:
     # MODE1 = Betriebsart, PRESCALE = Frequenzteiler,
     # LED0_ON_L = erstes Register von Kanal 0 (jeder Kanal hat 4 Register)
-    MODE1, PRESCALE, LED0_ON_L = 0x00, 0xFE, 0x06
+    # ALL_OFF_H = schaltet alle 16 Kanäle auf einmal aus
+    MODE1, PRESCALE, LED0_ON_L, ALL_OFF_H = 0x00, 0xFE, 0x06, 0xFD
 
     def __init__(self, bus=1, address=0x40, freq_hz=50, osc_hz=OSC_HZ):
         # osc_hz: Takt des Chips (Standard: der gemessene Wert oben).
@@ -43,13 +44,31 @@ class PCA9685:
         # Tatsächliche Länge einer Periode in µs (ca. 20 000), für set_us()
         self.period_us = 1_000_000 * 4096 * (prescale + 1) / osc_hz
 
+        try:
+            self._einrichten(prescale)
+        except OSError:
+            self.bus.close()      # Board antwortet nicht: Bus wieder freigeben
+            raise
+
+    def _einrichten(self, prescale):
         # Den Teiler darf man nur schreiben, während der Chip schläft:
         self.bus.write_byte_data(self.addr, self.MODE1, 0x10)   # schlafen legen
         self.bus.write_byte_data(self.addr, self.PRESCALE, prescale)
+        # Alte Werte löschen. Sonst liefe nach einem Absturz beim Wecken
+        # der letzte Fahrbefehl kurz weiter.
+        self.bus.write_byte_data(self.addr, self.ALL_OFF_H, 0x10)
         self.bus.write_byte_data(self.addr, self.MODE1, 0x20)   # wecken, Auto-Increment
         time.sleep(0.005)                                       # Oszillator anlaufen lassen
         self.bus.write_byte_data(self.addr, self.MODE1, 0xA0)   # Neustart + Auto-Increment
         # Auto-Increment: mehrere Register in einem Rutsch schreiben (siehe set_us)
+
+    def wach(self):
+        """Läuft das Board noch so, wie wir es eingerichtet haben? Nach einem
+        Stromunterbruch schläft es (Bit 0x10) und gibt kein Signal mehr aus."""
+        return self.bus.read_byte_data(self.addr, self.MODE1) & 0x30 == 0x20
+
+    def close(self):
+        self.bus.close()
 
     def set_us(self, channel, us):
         """Pulsbreite in Mikrosekunden setzen (1500 = Motor steht).

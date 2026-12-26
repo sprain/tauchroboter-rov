@@ -19,6 +19,9 @@ Neu (Version 2, Bedienseite mit HUD):
     (auch freigegeben, auch «Tiefe halten», auch nach Neuladen der Seite).
     Nach dem Ausschalten bleibt es bei «Stopp», bis die Seite einmal «gesperrt»
     meldet: So läuft nichts mit einem noch gehaltenen Stick los.
+    Bei mehreren Geräten genügt eines mit Simulation, damit alle Motoren stehen.
+  - Es fährt immer nur ein Gerät (siehe darf_fahren). Darf ein Gerät nicht, bekommt
+    es {"type": "stop", "reason": …}, und die Seite sperrt den Antrieb.
   - {"drive": {"mode": "rov"}} usw. -> Aufbau, «Tiefe halten» und Richtungen
     einstellen (siehe drive_change). Aufbau und Richtungen nur bei stehendem Antrieb.
   - {"ping": 123.4} -> der Server antwortet sofort {"type": "pong", "t": 123.4}.
@@ -55,7 +58,7 @@ import time       # Uhr für die Totmann-Schaltung
 
 from aiohttp import ClientSession, ClientTimeout, web   # Webserver + Web-Anfragen an MediaMTX
 
-from pca9685 import PCA9685   # unser Treiber aus pca9685.py
+from motoren import Motoren, systemd   # Motorausgang mit Wächter (nutzt pca9685.py)
 from leckwaechter import Leckwaechter   # Wasser im Rohr?
 from mixer import CHANNELS, HOLD_US_CHOICES, THRUSTERS, mix_rov, mix_tisch   # Mischer
 
@@ -76,8 +79,6 @@ FAILSAFE_S = 0.5      # so lange ohne Befehl -> alles aus
 # Gemerkt (settings.json) werden nur «Tiefe halten» und die Richtungen,
 # denn die gehören zum gebauten ROV.
 mode = "tisch"
-sim_on = False        # Simulation auf dem iPad läuft: Motoren bleiben auf Stopp
-sim_wait_disarm = False   # Simulation eben aus: Stopp, bis die Seite «gesperrt» meldet
 hold_gate_state = {}  # «Tiefe halten»: läuft der Druck je senkrechtem Thruster gerade? (siehe mixer.hold_gate)
 drive = {
     "hold": False,                       # «Tiefe halten» an/aus
@@ -118,7 +119,6 @@ mimetypes.add_type("application/manifest+json", ".webmanifest")
 
 HERE = pathlib.Path(__file__).parent   # Ordner, in dem server.py liegt (~/rov)
 last_nonzero = 0.0    # Zeitpunkt des letzten Befehls, bei dem ein Motor laufen sollte
-last_cmd = 0.0        # Zeitpunkt des letzten Befehls vom iPad (0 = noch nie)
 focus = "auto"        # aktuelle Fokus-Stufe (Schlüssel aus FOCUS_PRESETS)
 focus_busy = False    # True, solange gerade umgestellt wird
 photo_busy = False    # True, solange ein Foto gemacht wird
@@ -138,57 +138,76 @@ rec_started = None    # Zeitpunkt (time.monotonic) des Aufnahmestarts, None = ke
 START_TIME = time.monotonic()          # für die Anzeige «läuft seit …»
 
 
-class DryRun:
-    """Ersatz, solange kein PCA9685 angeschlossen ist: zeigt die Werte nur an."""
-    # Hat dieselbe Methode set_us() wie der echte Treiber. Der Rest des
-    # Programms merkt also gar nicht, ob ein Board dran ist oder nicht.
-    def __init__(self):
-        self.last = {}    # letzter Wert pro Kanal, damit nicht jede Wiederholung gedruckt wird
-
-    def set_us(self, channel, us):
-        if self.last.get(channel) != us:          # nur Änderungen anzeigen
-            print(f"Kanal {channel}: {us} µs", flush=True)
-            self.last[channel] = us
+# --- Wer darf fahren? ----------------------------------------------------
+# Immer nur EIN Gerät. Es bekommt die Steuerung, wenn es zuerst «gesperrt» und
+# dann «freigegeben» meldet, und gibt sie beim Sperren wieder ab. Meldet es sich
+# FAILSAFE_S lang nicht, kann ein anderes Gerät übernehmen.
+bereit = set()        # Geräte, die seit der letzten Aufhebung «gesperrt» gemeldet haben
+fahrer = None         # Gerät (Verbindung), das gerade fährt
+fahrer_zeit = 0.0     # wann es sich zuletzt gemeldet hat
+sims = set()          # Geräte, auf denen die Simulation läuft (eines genügt: Motoren aus)
 
 
-# Beim Start: Board suchen. Antwortet auf I2C-Adresse 0x40 niemand,
-# wirft smbus2 einen OSError -> Trockenmodus.
-# Den eingemessenen Takt des Boards kennt pca9685.py selbst (OSC_HZ dort).
-try:
-    pwm = PCA9685()
-    print("PCA9685 gefunden", flush=True)
-except OSError:
-    pwm = DryRun()
-    print("Kein PCA9685 gefunden: Trockenmodus, Werte werden nur angezeigt", flush=True)
+def freigabe_aufheben():
+    """Alle müssen neu freigeben: So läuft nichts mit einem noch gehaltenen Stick los.
+    Wird auch vom Motor-Wächter aufgerufen (Board ausgefallen)."""
+    global fahrer
+    fahrer = None
+    bereit.clear()
+
+
+def sim_melden(ws, an):
+    """Simulation auf diesem Gerät ein/aus (siehe Kopf der Datei)."""
+    if an == (ws in sims):
+        return
+    (sims.add if an else sims.discard)(ws)
+    freigabe_aufheben()
+    all_neutral()
+    print(f"Simulation {'an: Motoren bleiben auf Stopp' if sims else 'aus'}", flush=True)
+
+
+def darf_fahren(ws, armed):
+    """Prüft einen Fahrbefehl. Rückgabe: (fahren?, Grund für ein Nein oder None)."""
+    global fahrer, fahrer_zeit
+    now = time.monotonic()
+    if not armed:
+        bereit.add(ws)
+        if fahrer is ws:
+            fahrer = None
+        return False, None
+    if sims:                                   # im eigenen Simulator ist «freigegeben» normal
+        return False, None if ws in sims else "SIMULATION AUF ANDEREM GERÄT"
+    if fahrer is not None and fahrer is not ws and now - fahrer_zeit < FAILSAFE_S:
+        bereit.discard(ws)
+        return False, "ANDERES GERÄT STEUERT"
+    if fahrer is not ws and ws not in bereit:
+        return False, "MOTOR-BOARD GESTÖRT" if motoren.stoerung else "BITTE NEU FREIGEBEN"
+    fahrer, fahrer_zeit = ws, now
+    return True, None
+
+
+# Motorausgang. Findet er kein Board, zeigt er die Werte nur an (Trockenmodus).
+motoren = Motoren(CHANNELS, NEUTRAL_US, FAILSAFE_S, freigabe_aufheben)
 
 
 def num(data, key):
     """Zahl aus der Nachricht lesen; fehlt sie oder ist sie kaputt: 0."""
     try:
         x = float(data.get(key, 0))
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return 0.0
     return x if x == x else 0.0          # NaN (x != x) -> 0
 
 
 def motor_outputs(data):
-    """Nachricht vom iPad -> {Kanal: µs} für alle vier Kanäle."""
-    global sim_wait_disarm
-    # Simulation: Motoren nie ansprechen. Gilt, wenn der Server sie als an kennt
-    # ODER die Nachricht selbst sim=true trägt (falls die Meldung noch unterwegs ist).
-    if sim_on or data.get("sim") is True:
-        return {ch: NEUTRAL_US for ch in CHANNELS}
-    if sim_wait_disarm:
-        if data.get("armed") is True:
-            return {ch: NEUTRAL_US for ch in CHANNELS}
-        sim_wait_disarm = False                # Seite meldet gesperrt: wieder normal
+    """Nachricht vom iPad -> {Kanal: µs} für alle vier Kanäle.
+    Nur aufrufen, wenn darf_fahren() ja gesagt hat (freigegeben, keine Simulation)."""
     step = THROTTLE_STEPS[throttle]
     surge = num(data, "surge") if "surge" in data else num(data, "m1")
     if mode == "tisch":
         return mix_tisch(surge, step)
-    armed = data.get("armed") is True
-    # «Tiefe halten» nur im ROV-Aufbau, nur bei scharfem Antrieb, nur wenn eingeschaltet
-    hold_us = drive["hold_us"] if (drive["hold"] and armed) else 0
+    # «Tiefe halten» nur im ROV-Aufbau und nur wenn eingeschaltet
+    hold_us = drive["hold_us"] if drive["hold"] else 0
     return mix_rov(surge, num(data, "yaw"), num(data, "heave"), step, drive["dirs"],
                    yaw_dir=drive["yaw_dir"], hold_us=hold_us, voll=throttle == "voll",
                    gate=hold_gate_state)
@@ -215,7 +234,7 @@ def drive_change(want):
         all_neutral()
     elif "dir" in want:
         name, d = (want["dir"] + [None, None])[:2] if isinstance(want["dir"], list) else (None, None)
-        if name not in THRUSTERS or d not in (1, -1):
+        if not isinstance(name, str) or name not in THRUSTERS or d not in (1, -1):
             return "unbekannt"
         if busy:
             return "antrieb aktiv"
@@ -248,8 +267,7 @@ def drive_state():
 
 def all_neutral():
     """Alle Motoren auf Stopp (1500 µs)."""
-    for ch in CHANNELS:
-        pwm.set_us(ch, NEUTRAL_US)
+    motoren.stopp()
 
 
 async def mtx_patch(body):
@@ -351,7 +369,11 @@ async def throttled():
         proc = await asyncio.create_subprocess_exec(
             "vcgencmd", "get_throttled",
             stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
-        out, _ = await proc.communicate()
+        try:
+            out, _ = await asyncio.wait_for(proc.communicate(), 1)
+        except asyncio.TimeoutError:       # hängt: nicht warten, sonst käme kein Leckalarm mehr
+            proc.kill()
+            return None
         value = int(out.decode().strip().split("=")[1], 16)   # '0x50005' -> Zahl
         return {"now": bool(value & 0x1), "since_boot": bool(value & 0x10000)}
     except (OSError, ValueError, IndexError):
@@ -367,12 +389,13 @@ async def telemetry_loop(ws):
             "cpu_temp": cpu_temp(),                 # °C
             "load": round(os.getloadavg()[0], 2),   # Auslastung (1.0 = ein Kern voll)
             "power": await throttled(),             # Unterspannung ja/nein
-            "dry_run": isinstance(pwm, DryRun),     # True = kein PWM-Board dran
+            "dry_run": motoren.board is None,       # True = kein PWM-Board dran
+            "pwm_error": motoren.stoerung,          # True = Board war da, antwortet nicht
             "uptime": int(time.monotonic() - START_TIME),   # Sekunden seit Serverstart
             "focus": focus,                         # aktuelle Fokus-Stufe
             "throttle": throttle,                   # aktuelle Drosselung
             "drive": drive_state(),                 # Aufbau, Tiefe halten, Richtungen
-            "sim": sim_on,                          # Simulation an = Motoren gesperrt
+            "sim": ws in sims,                      # Simulation auf diesem Gerät an = Motoren gesperrt
             # Aufnahme: läuft sie, seit wie vielen Sekunden, wie viel Platz frei
             "recording": rec_started is not None,
             "rec_seconds": int(time.monotonic() - rec_started) if rec_started else 0,
@@ -503,7 +526,8 @@ async def index(request):
 
 async def ws_handler(request):
     """Dauerverbindung zum iPad. Läuft, solange die Bedienseite offen ist."""
-    global last_cmd, last_nonzero, throttle, sim_on, sim_wait_disarm
+    global last_nonzero, throttle, fahrer
+    gemeldet = 0.0        # wann zuletzt «du darfst nicht fahren» geschickt
     # heartbeat=2: alle 2 s ein Lebenszeichen; antwortet das iPad nicht, wird getrennt
     ws = web.WebSocketResponse(heartbeat=2)
     await ws.prepare(request)
@@ -545,7 +569,7 @@ async def ws_handler(request):
             # (die Bedienseite schickt es ohnehin nur bei gesperrtem Antrieb)
             if "throttle" in data:
                 want = data["throttle"]
-                if want not in THROTTLE_STEPS:
+                if not isinstance(want, str) or want not in THROTTLE_STEPS:
                     await ws.send_json({"type": "throttle", "ok": False, "error": "unbekannte Stufe"})
                 elif time.monotonic() - last_nonzero < 1.0:
                     await ws.send_json({"type": "throttle", "ok": False, "error": "antrieb aktiv"})
@@ -555,13 +579,8 @@ async def ws_handler(request):
                     await ws.send_json({"type": "throttle", "ok": True, "throttle": throttle})
 
             # Simulation ein/aus (siehe Kopf der Datei)
-            if "sim" in data and isinstance(data["sim"], bool) and data["sim"] != sim_on:
-                sim_on = data["sim"]
-                if sim_on:
-                    all_neutral()
-                else:
-                    sim_wait_disarm = True
-                print(f"Simulation {'an: Motoren bleiben auf Stopp' if sim_on else 'aus'}", flush=True)
+            if isinstance(data.get("sim"), bool):
+                sim_melden(ws, data["sim"])
 
             # Antrieb: Aufbau (Tisch/ROV), Tiefe halten, Richtungen
             if "drive" in data:
@@ -583,35 +602,58 @@ async def ws_handler(request):
             # Motorbefehle. Nur wenn wirklich ein Motorwert dabei ist, zählt
             # die Nachricht für die Totmann-Schaltung (ein Ping allein nicht).
             if "surge" in data or "m1" in data:
+                ja, grund = darf_fahren(ws, data.get("armed") is True)
+                if not ja:
+                    # Nicht dieses Gerät fährt. Stopp, ausser ein anderes fährt gerade.
+                    if fahrer is None:
+                        hold_gate_state.clear()
+                        all_neutral()
+                    # Der Seite sagen, dass sie sperren soll (höchstens 2x pro Sekunde)
+                    if grund and time.monotonic() - gemeldet > 0.5:
+                        gemeldet = time.monotonic()
+                        await ws.send_json({"type": "stop", "reason": grund})
+                    continue
                 out = motor_outputs(data)          # {Kanal: µs}
-                for ch, us in out.items():
-                    pwm.set_us(ch, us)             # Werte ans Board
+                motoren.setzen(out)                # ans Board, stellt auch die Totmann-Uhr zurück
                 # Läuft irgendein Motor (auch durch «Tiefe halten»)? Dann sind
                 # Umschalten von Aufbau, Richtung und Drosselung 1 s lang gesperrt.
                 if any(us != NEUTRAL_US for us in out.values()):
                     last_nonzero = time.monotonic()
-                last_cmd = time.monotonic()        # Totmann: "iPad lebt noch"
     finally:
-        # Verbindung zu Ende (Seite zu, WLAN weg, Fehler): sofort alles stoppen
+        # Verbindung zu Ende (Seite zu, WLAN weg, Fehler): sofort alles stoppen,
+        # ausser ein anderes Gerät fährt gerade
         telemetry.cancel()
-        all_neutral()
-        print("iPad getrennt, Motoren aus", flush=True)
+        if fahrer is ws:
+            fahrer = None
+        sim_melden(ws, False)
+        bereit.discard(ws)
+        if fahrer is None:
+            all_neutral()
+        print("iPad getrennt", flush=True)
     return ws
 
 
 def load_settings():
     """Gemerkte Einstellungen lesen (leer, falls es die Datei noch nicht gibt)."""
     try:
-        return json.loads(SETTINGS_FILE.read_text())
+        data = json.loads(SETTINGS_FILE.read_text())
     except (OSError, ValueError):
         return {}
+    return data if isinstance(data, dict) else {}
 
 
 def save_settings(**changes):
     """Einstellungen ergänzen und speichern."""
     data = load_settings()
     data.update(changes)
-    SETTINGS_FILE.write_text(json.dumps(data, indent=2))
+    # Zuerst eine neue Datei ganz schreiben, dann die alte ersetzen. Sonst wären bei
+    # Stromausfall mitten im Schreiben alle Einstellungen weg, auch die Drehrichtungen.
+    neu = SETTINGS_FILE.with_suffix(".neu")
+    with open(neu, "w") as f:
+        f.write(json.dumps(data, indent=2))
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(neu, SETTINGS_FILE)
 
 
 leck = Leckwaechter()   # wird beim Serverstart eingerichtet (siehe leck_dienst)
@@ -651,7 +693,8 @@ def load_drive():
         drive["hold_us"] = saved["hold_us"]
     if saved.get("yaw_dir") in (1, -1):
         drive["yaw_dir"] = saved["yaw_dir"]
-    for name, d in (saved.get("dirs") or {}).items():
+    dirs = saved.get("dirs")
+    for name, d in (dirs if isinstance(dirs, dict) else {}).items():
         if name in THRUSTERS and d in (1, -1):
             drive["dirs"][name] = d
 
@@ -769,6 +812,10 @@ async def power_task(ws, action):
     Braucht je eine sudo-Erlaubnis ohne Passwort, einmalig eingerichtet in
     /etc/sudoers.d/ (rov-poweroff bzw. rov-reboot)."""
     reply_type = "shutdown" if action == "poweroff" else "reboot"
+    if time.monotonic() - last_nonzero < 1.0:       # ein (anderes) Gerät fährt gerade
+        await ws.send_json({"type": reply_type, "ok": False, "error": "antrieb aktiv"})
+        return
+    freigabe_aufheben()
     all_neutral()                                   # Motoren sicher aus
     if rec_started is not None:
         try:
@@ -820,19 +867,20 @@ async def focus_task(ws, preset, point=None):
 
 
 async def failsafe(app):
-    """Totmann-Schaltung: läuft im Hintergrund, solange der Server läuft."""
-    async def watch():
+    """Totmann-Schaltung: Der Wächter in motoren.py stoppt nach FAILSAFE_S ohne
+    Befehl. Hier wird er gestartet, und der Webserver meldet ihm, dass er lebt."""
+    async def puls():
         while True:
-            await asyncio.sleep(0.1)               # 10x pro Sekunde prüfen
-            if time.monotonic() - last_cmd > FAILSAFE_S:
-                all_neutral()                      # >0,5 s nichts gehört -> Stopp
+            motoren.lebt()
+            await asyncio.sleep(0.5)
 
-    all_neutral()   # Regler brauchen beim Start ein Neutral-Signal
-    load_drive()    # gemerkte Richtungen und «Tiefe halten» übernehmen
-    task = asyncio.create_task(watch())            # Überwachung starten
+    motoren.start()   # Regler brauchen beim Start ein Neutral-Signal
+    load_drive()      # gemerkte Richtungen und «Tiefe halten» übernehmen
+    task = asyncio.create_task(puls())
+    systemd("READY=1")                             # systemd: ab jetzt überwachen
     yield                                          # ... hier läuft der Server ...
-    task.cancel()                                  # beim Beenden: Überwachung stoppen
-    all_neutral()                                  # und Motoren sicher aus
+    task.cancel()
+    motoren.ende()                                 # beim Beenden: Motoren sicher aus
 
 
 # --- Webserver zusammenbauen ---------------------------------------------

@@ -225,6 +225,7 @@ function connect() {
   ws = new WebSocket(`ws://${location.host}/ws`);
   ws.onopen = () => {
     state.lastHeard = performance.now();
+    send({ sim: state.ersatz });     // sofort melden, ob hier die Simulation läuft
     // War der ROV länger weg (z.B. ausgeschaltet und wieder an), Seite neu laden:
     // so kommen auch geänderte Dateien und ein frisches Video. Ungesicherte
     // iPad-Fotos/-Videos bleiben erhalten (liegen im Browser-Speicher).
@@ -256,6 +257,8 @@ function connect() {
     if (msg.type === 'photo') onPhotoReply(msg);
     if (msg.type === 'video') onVideoReply(msg);
     if (msg.type === 'leak') onLeakReply(msg);
+    // Der Pi nimmt von diesem Gerät keine Fahrbefehle an (z.B. fährt ein anderes)
+    if (msg.type === 'stop' && state.armed) { disarm(msg.reason); SFX.alarm(); }
     if (msg.type === 'drive') {
       if (msg.drive) state.drive = msg.drive;
       if (msg.ok) toast('ANTRIEB: ' + driveText());
@@ -686,7 +689,7 @@ function onShutdownReply(msg) {
   // Hat nicht geklappt: Bildschirm wieder weg, Grund anzeigen
   state.shutdown = false;
   $('offscreen').classList.remove('show');
-  toast('AUSSCHALTEN NICHT ERLAUBT – SUDO-REGEL FEHLT'); SFX.alarm();
+  toast(msg.error === 'antrieb aktiv' ? 'ANDERES GERÄT FÄHRT GERADE' : 'AUSSCHALTEN NICHT ERLAUBT – SUDO-REGEL FEHLT'); SFX.alarm();
 }
 
 // ----- Pi neu starten -----
@@ -713,7 +716,7 @@ function onRebootReply(msg) {
   if (msg.ok) return;
   state.rebooting = 0;
   $('rebootscreen').classList.remove('show');
-  toast('NEUSTART NICHT ERLAUBT – SUDO-REGEL FEHLT'); SFX.alarm();
+  toast(msg.error === 'antrieb aktiv' ? 'ANDERES GERÄT FÄHRT GERADE' : 'NEUSTART NICHT ERLAUBT – SUDO-REGEL FEHLT'); SFX.alarm();
 }
 
 // Zeit als 00:01:23 (Stunden:Minuten:Sekunden)
@@ -1023,6 +1026,8 @@ $('joyR').querySelector('span').textContent = NEW_LAYOUT ? 'DREHEN / AUF · AB' 
 // ===== Hauptschleife: Eingabe lesen und senden (20x pro Sekunde) ==========
 setInterval(() => {
   const pad = readPad();
+  // Controller weg: sperren, bevor weiter unten die Touch-Sticks übernehmen
+  if (!pad && state.source === 'CONTROLLER') disarm('CONTROLLER GETRENNT');
 
   // Woher kommen die Werte? Liegt gerade ein Finger auf einem Touch-Stick,
   // gilt Touch (auch wenn ein Controller verbunden ist). Sonst der Controller,

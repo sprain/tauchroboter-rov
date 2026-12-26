@@ -95,6 +95,11 @@ class Leckwaechter:
         """Für die Bedienseite. "state" = der schlimmste Zustand aller Fühler."""
         jetzt = time.monotonic() if jetzt is None else jetzt
         if not self.fuehler or jetzt - self._zuletzt > VERALTET_S:
+            # Fühler verstummt. War es zuletzt nass, bleibt der Alarm stehen:
+            # Vielleicht hat gerade das Wasser ihn lahmgelegt.
+            nass = [n for n, f in self.fuehler.items() if f.zustand == "nass"]
+            if nass:
+                return {"state": "nass", "where": nass, "calibrated": False, "probes": {}}
             return {"state": None, "where": [], "calibrated": False, "probes": {}}
         zustaende = {n: f.zustand for n, f in self.fuehler.items()}
         schlimmster = next(z for z in ("nass", "feucht", "trocken") if z in zustaende.values())

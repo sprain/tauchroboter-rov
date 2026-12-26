@@ -16,17 +16,29 @@
 Description=ROV Steuer-Server
 # Erst starten, wenn das Netzwerk bereit ist
 After=network.target
+# Auch nach vielen Abstürzen hintereinander weiter neu starten, nie aufgeben
+StartLimitIntervalSec=0
 
 [Service]
+# Der Server meldet, wenn er bereit ist, und danach laufend «ich lebe noch».
+# Bleibt das 3 Sekunden aus (Programm eingefroren), wird er hart beendet.
+Type=notify
+WatchdogSec=3
+WatchdogSignal=SIGKILL
 # Läuft als normaler Benutzer, nicht als root (sicherer)
 User=@USER@
 # Arbeitsordner: hier liegen server.py, pca9685.py und der Ordner static/
 WorkingDirectory=@HOME@/rov
 # Python aus der eigenen «virtuellen Umgebung» (venv) mit aiohttp und smbus2
 ExecStart=@HOME@/rov/venv/bin/python server.py
-# Stürzt der Server ab, nach 2 Sekunden neu starten
+# Nach jedem Ende, auch nach einem Absturz, sofort alle Motoren auf Stopp.
+# Sonst wiederholt das PWM-Board den letzten Fahrbefehl. («-» = Fehler egal)
+ExecStopPost=-@HOME@/rov/venv/bin/python motoren_stopp.py
+# Beim Ausschalten höchstens 5 Sekunden auf den Server warten
+TimeoutStopSec=5
+# Danach nach 1 Sekunde neu starten
 Restart=always
-RestartSec=2
+RestartSec=1
 
 [Install]
 # Beim normalen Hochfahren automatisch starten
