@@ -85,6 +85,7 @@ const store = {
 const state = {
   armed: false,                          // Antrieb freigegeben?
   rot180: store.get('rot180', false),    // Bild gedreht?
+  ersatz: store.get('ersatz', false),    // Ersatzbild statt Kamerabild (Tisch-Test)?
   stab: store.get('stab', false),        // Stabilisierung an?
   touch: store.get('touch', false),      // Touch-Sticks eingeblendet?
   sound: store.get('sound', true),       // Töne an?
@@ -772,6 +773,8 @@ function applySetting(key, val) {
   // Stärke der Stabilisierung (ein/aus macht der Knopf STAB unten)
   if (key === 'motorSound') { state.motorSound = val === 'true'; store.set('motorSound', state.motorSound); SFX.click(); updateMotorSound(); return; }
   if (key === 'motorVolume') { state.motorVolume = +val; store.set('motorVolume', state.motorVolume); SFX.click(); updateMotorSound(); return; }
+  // Ersatzbild statt Kamera (nur Anzeige auf diesem iPad, gemerkt)
+  if (key === 'ersatz') { state.ersatz = val === 'true'; store.set('ersatz', state.ersatz); SFX.click(); toast(state.ersatz ? 'ERSATZBILD AN' : 'LIVEBILD'); return; }
   if (key === 'stabLevel') { state.stabLevel = val; store.set('stabLevel', val); stabilizer.setLevel(val); SFX.click(); return; }
   state[key] = val; store.set(key, val); SFX.click();
 }
@@ -1054,6 +1057,15 @@ function driveText() {
   return d.mode === 'rov' ? 'ROV' + (d.hold ? ' · HALTEN ' + d.hold_us : '') : 'TISCH';
 }
 
+// Ersatzbild (Simulator-Schleife): erst beim Einschalten laden, beim Ausschalten anhalten
+function syncErsatz() {
+  const v = $('ersatz');
+  if (state.ersatz) {
+    if (!v.getAttribute('src')) v.src = v.dataset.src;
+    if (v.paused) v.play().catch(() => {});   // Safari: läuft stumm auch ohne Berührung
+  } else if (!v.paused) v.pause();
+}
+
 // ===== Anzeigen zeichnen (so oft der Bildschirm neu malt) =================
 function chip(id, text, level) {   // level: '' | 'warn' | 'bad'
   $('v-' + id).textContent = text;
@@ -1185,7 +1197,12 @@ function render() {
   $('search').classList.toggle('show', searching);
   if (searching) $('search-time').textContent = 'SUCHE SEIT ' + hms(lostFor / 1000);
   const alarm = state.booted && !alive && !searching;
-  const noVideo = !(link.state === 'ok' && video.readyState >= 2);
+  // Ersatzbild an: zählt als Bild (kein «KEIN VIDEOSIGNAL»), ist aber deutlich beschriftet
+  const noVideo = !state.ersatz && !(link.state === 'ok' && video.readyState >= 2);
+  $('ersatz').classList.toggle('show', state.ersatz);
+  syncErsatz();
+  $('ersatz-tag').classList.toggle('show', state.ersatz);
+  $('c-ersatz').classList.toggle('show', state.ersatz);
 
   // ----- Bildmitte: immer nur EIN Inhalt, das Wichtigste gewinnt -----
   //   1. Verbindung zum ROV verloren

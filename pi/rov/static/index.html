@@ -54,6 +54,7 @@
   <div class="chips">
     <!-- Antippen = Seite neu laden -->
     <!-- Erscheint, solange Safari den Ton noch nicht freigegeben hat (Start per Controller): antippen = Ton an -->
+    <div class="chip test" id="c-ersatz" title="Ersatzbild statt Kamera"><span class="k">BILD</span><span class="v">ERSATZ</span></div>
     <div class="chip test" id="c-sound" title="Ton einschalten"><span class="k">TON</span><span class="v">ANTIPPEN</span></div>
     <div class="chip test" id="c-test" title="Neu laden"><span class="k">MODUS</span><span class="v">TEST</span></div>
     <div class="chip" id="c-link"><span class="k">LINK</span><span class="v" id="v-link">--</span></div>
@@ -78,6 +79,12 @@
          ohne Vollbild-Player abspielt -->
     <video id="video" muted playsinline autoplay></video>
     <div id="novideo">KEIN VIDEOSIGNAL</div>
+    <!-- Ersatzbild für Tests am Tisch (Einstellungen > Bild > ERSATZBILD): kurze,
+         endlos wiederholte Unterwasserszene aus dem 3D-Simulator. Wird erst geladen,
+         wenn der Schalter an ist. Gut sichtbar beschriftet, damit es niemand mit dem
+         Livebild verwechselt. -->
+    <video id="ersatz" muted playsinline loop preload="none" data-src="/static/ersatz.mp4"></video>
+    <div id="ersatz-tag">ERSATZBILD · KEIN LIVEBILD</div>
     <!-- Filmeffekt: Rasterlinien und dunkle Ecken (Knopf SCIFI) -->
     <div id="fx"></div>
     <!-- Fadenkreuz in der Bildmitte (gehört zum SCIFI-Effekt) -->
@@ -285,6 +292,14 @@
         <button data-set="throttle" data-val="voll">VOLL</button>
       </div>
       <div class="help">Obergrenze für die Motoren. Tisch: höchstens 40 % Kraft (zum Testen). See: 70 %. Voll: 100 %. Die Leistung oben bezieht sich darauf. Nur bei gesperrtem Antrieb änderbar; nach jedem Neustart des Pi wieder «Tisch».</div>
+    </div>
+    <div class="row" data-tab="bild">
+      <div class="name">ERSATZBILD<button class="q" aria-label="Erklärung">?</button></div>
+      <div class="seg">
+        <button data-set="ersatz" data-val="false">AUS</button>
+        <button data-set="ersatz" data-val="true">EIN</button>
+      </div>
+      <div class="help">Zum Testen am Tisch: zeigt statt des Kamerabilds eine bewegte Unterwasserszene aus dem Simulator. Oben steht dann «BILD ERSATZ», im Bild «ERSATZBILD». Aufnahmen und Fotos kommen weiterhin von der Kamera. Bleibt nach dem Neuladen eingestellt.</div>
     </div>
     <div class="row" data-tab="bild">
       <div class="name">VIDEO<button class="q" aria-label="Erklärung">?</button></div>
