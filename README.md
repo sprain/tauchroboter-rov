@@ -4,7 +4,11 @@ Ein selbst gebauter Tauchroboter (ROV, «Remotely Operated Vehicle») zum Filmen
 
 Dieses Repo enthält alles, was auf dem Pi läuft: den Steuer-Server, die Bedienseite fürs iPad, die Einstellungen für den Video-Server und ein Skript, das einen frischen Pi in einem Rutsch einrichtet. Der Code ist ausführlich auf Deutsch kommentiert, damit man ihn auch ohne Programmiererfahrung nachvollziehen kann.
 
-> **Stand Dezember 2026:** Livebild, Bedienseite, Aufnahme und Fotos laufen auf dem Tisch, über das ausgerollte 50-m-Kabel. Motoren, Gehäuse, Akku und Licht folgen; die Anleitung dazu kommt, sobald sie ausprobiert sind.
+> **Stand 27. Dezember 2026**
+>
+> - **Läuft auf dem Tisch:** Livebild, Bedienseite, Aufnahme und Fotos über das 50-m-Kabel. Ein Thruster (Unterwasser-Motor) lässt sich im Wassertopf steuern. Ein selbst gebauter Lecksensor erkennt Wasser.
+> - **Programmiert, aber noch nicht am echten ROV ausprobiert:** die Steuerung mit vier Thrustern und «Tiefe halten».
+> - **Fehlt noch:** Das Gehäuse ist im Bau. Das leere Rohr blieb in der Badewanne 25 Stunden lang trocken, im See war es noch nicht. Sensoren für Tiefe, Wassertemperatur und Akku gibt es noch keine.
 
 ## So funktioniert es
 
@@ -14,7 +18,9 @@ Dieses Repo enthält alles, was auf dem Pi läuft: den Steuer-Server, die Bedien
 │ iPad (Safari)    │  WLAN  │ Reiserouter   │═══════════════│ Raspberry Pi 4               │
 │ + Gamecontroller │ ~~~~~~ │ GL.iNet Mango │               │  ├─ MediaMTX   (Video)       │
 │   (Bluetooth)    │        │ 192.168.8.1   │               │  ├─ server.py  (Steuerung)   │
-└──────────────────┘        └───────────────┘               │  └─ Kamera (Camera Module 3) │
+└──────────────────┘        └───────────────┘               │  ├─ Kamera (Camera Module 3) │
+                                                            │  ├─ PWM-Board ── Thruster    │
+                                                            │  └─ Lecksensor               │
                                                             └──────────────────────────────┘
 ```
 
@@ -23,7 +29,7 @@ Auf dem Pi laufen zwei Programme, beide starten beim Einschalten von selbst:
 | Programm | Aufgabe | Adresse |
 |---|---|---|
 | **MediaMTX** (fertiges Programm) | holt das Bild von der Kamera, lässt es vom Video-Chip komprimieren und schickt es per WebRTC ans iPad, mit rund 0,2 s Verzögerung. Nimmt auf Wunsch auf die SD-Karte auf. | Port 8889 |
-| **server.py** (eigenes Python-Programm) | liefert die Bedienseite aus, nimmt die Befehle vom iPad entgegen (Fokus, Auflösung, Aufnahme, Fotos). Schickt jede Sekunde Messwerte zurück (Temperatur, Speicherplatz, Stromversorgung). | Port 8080 |
+| **server.py** (eigenes Python-Programm) | liefert die Bedienseite aus, nimmt die Befehle vom iPad entgegen (Fahren, Fokus, Auflösung, Aufnahme, Fotos) und steuert die Motoren. Schickt jede Sekunde Messwerte zurück (Temperatur, Speicherplatz, Stromversorgung, Lecksensor). | Port 8080 |
 
 Auf dem iPad öffnet man in Safari `http://rov.local:8080`. Die Seite holt das Video direkt bei MediaMTX und hält eine Dauerverbindung (WebSocket) zu `server.py`.
 
@@ -31,21 +37,60 @@ Auf dem iPad öffnet man in Safari `http://rov.local:8080`. Die Seite holt das V
 
 - Livebild im Vollbild, auf Wunsch um 180° gedreht und digital stabilisiert
 - Bedienung mit PS4-/PS5-/Xbox-Controller oder per Touch
-- Anzeigen (HUD): Verbindung, Verzögerung, Pi-Temperatur, Speicherplatz, Aufnahmezeit; Platzhalter für Tiefe, Wassertemperatur, Akku und Kompass
+- Anzeigen (HUD): Verbindung, Verzögerung, Pi-Temperatur, Speicherplatz, Aufnahmezeit, Lecksensor; Platzhalter für Tiefe und Wassertemperatur
 - Fokus in festen Stufen (50 cm, 1 m, 2 m, unendlich, Auto)
 - Fokus per Tipp: Antippen einer Stelle im Livebild stellt genau dort scharf
 - Videoauflösung 720p30, 720p60 oder 1080p30
 - Aufnahme auf die SD-Karte des Pi (beste Qualität) oder direkt aufs iPad (so wie auf dem Bildschirm, also gedreht und stabilisiert)
-- Fotos in voller Auflösung (4608 × 2592)
+- Fotos in voller Auflösung (4608 × 2592) oder schnell in Videoauflösung
 - Galerie der Fotos und Videos auf dem Pi, mit «In Fotos sichern» und Löschen
 - Knöpfe zum sauberen Ausschalten und Neustarten des Pi
+- Warnung bei Feuchtigkeit und Alarm bei Wasser im Rohr
+- Motorgeräusch, an dem man Richtung und Leistung hört
+- Simulation für Tests am Tisch: Statt des Kamerabilds erscheint ein 3D-See, durch den man mit den Sticks fährt. Die echten Motoren bleiben dabei auf Stopp.
 
-Sticks (Controller und Touch): links vor/zurück = Schub (links/rechts ohne Wirkung), rechts links/rechts = Drehen, rechts vor/zurück = Auf/Ab. Kleine Ausschläge zählen nicht (Totzone 12 %). Am rechten Stick wird die kleinere Richtung unterdrückt, solange sie unter 30 % der grösseren liegt, bis 50 % weich eingeblendet (gleiche Werte wie im Simulator); schräg gedrückt geht Drehen und Tauchen zugleich. Die frühere Belegung (links fahren und drehen, rechts auf/ab) ist noch eingebaut: `STICK.layout = 'klassisch'` am Anfang von `app.js`.
-Belegung des Controllers: siehe Kopf von [`pi/rov/static/app.js`](pi/rov/static/app.js).
+## Fahren
+
+| Eingabe | Wirkung |
+|---|---|
+| Linker Stick vor/zurück | vorwärts/rückwärts |
+| Rechter Stick links/rechts | drehen |
+| Rechter Stick vor/zurück | auftauchen/abtauchen |
+| △ eine Sekunde halten | Antrieb freigeben |
+| △ kurz drücken | Antrieb sofort sperren |
+
+Die übrigen Tasten stehen am Anfang von [`app.js`](pi/rov/static/app.js). Dort lassen sich unter `STICK` auch die Totzone und die frühere Stick-Belegung (`layout: 'klassisch'`) einstellen. Kleine Ausschläge zählen nicht. Am rechten Stick wird eine leichte Nebenrichtung unterdrückt, damit das ROV beim Drehen nicht aus Versehen taucht.
+
+In den Einstellungen (Zahnrad) gibt es dazu:
+
+- **Aufbau** (Reiter Antrieb): «Tisch» steuert einen einzelnen Thruster an Kanal 0. «ROV» steuert alle vier: zwei fürs Fahren und Drehen (H1, H2), zwei fürs Auf- und Abtauchen (V1, V2).
+- **Drosselung** (Reiter Antrieb): Obergrenze für die Motoren. Tisch 40 %, See 70 %, Voll 100 %.
+- **Leistung** (Reiter Steuerung): 25 bis 100 % dieser Obergrenze.
+- **Richtung** (Reiter Antrieb): kehrt einzelne Thruster um, falls sie falsch herum drehen.
+- **Tiefe halten** (Reiter Antrieb, nur im Aufbau «ROV»): Das ROV steigt von selbst leicht auf. Ist der Stick für auf/ab losgelassen, drücken die senkrechten Thruster mit fester Kraft dagegen. Einen Tiefensensor braucht das nicht, die Tiefe wird also auch nicht gemessen.
+
+Aufbau, Drosselung und Richtung lassen sich nur bei gesperrtem Antrieb ändern. Nach jedem Neustart gelten für Aufbau und Drosselung wieder die «Tisch»-Werte.
+
+## Sicherheit
+
+Das PWM-Board wiederholt den letzten Motorbefehl, bis ein neuer kommt. Darum stoppt die Software die Motoren von sich aus:
+
+| Was passiert | Was die Motoren tun |
+|---|---|
+| Verbindung weg, Seite zu, iPad verstummt | Stopp nach rund einer halben Sekunde |
+| `server.py` stürzt ab | sofort Stopp durch `motoren_stopp.py`, dann startet der Server neu |
+| `server.py` friert ein | Stopp nach rund 3 Sekunden: Der Pi beendet das Programm und startet es neu |
+| PWM-Board antwortet nicht | Der Server versucht laufend, es zurückzuholen und auf Stopp zu setzen. Danach muss man neu freigeben. |
+| Zwei Geräte wollen fahren | Es fährt immer nur eines |
+| Simulation eingeschaltet | Motoren bleiben auf Stopp, auf allen Geräten |
+
+Geprüft ist das mit einem nachgebildeten PWM-Board (siehe [Notfälle testen](#notfälle-testen)), noch nicht mit laufendem Thruster.
+
+**Grenzen:** Friert der ganze Pi ein, kann keine Software mehr stoppen. Am Tisch gehört der Akkustecker darum in Griffweite. Die Bedienseite hat kein Passwort: Wer im WLAN ist, kann das ROV steuern.
 
 ## Hardware
 
-Für den aktuellen Stand (Tischtest):
+Für Bild und Bedienung:
 
 | Teil | Wofür |
 |---|---|
@@ -57,7 +102,40 @@ Für den aktuellen Stand (Tischtest):
 | GL.iNet GL-MT300N-V2 «Mango» | Reiserouter: macht aus dem Kabel ein WLAN fürs iPad |
 | iPad + Gamecontroller (Bluetooth) | Bedienung |
 
-Später dazu: Antriebe mit Motorreglern und PWM-Board, 4S-LiPo-Akku mit Spannungswandler und Sicherung, zwei dimmbare LED-Lampen, wasserdichtes Gehäuse.
+Für den Motortest am Tisch:
+
+| Teil | Wofür |
+|---|---|
+| APISQUEEN U2 Mini mit Regler | Thruster. Der Motorregler sitzt im Kabel. |
+| PWM-Board PCA9685 | erzeugt das Steuersignal für bis zu 16 Motorregler |
+| LiPo-Akku 4S, 5000 mAh | Strom für den Thruster |
+| Adapter XT90 → XT60 | verbindet Akku und Thruster |
+| LiPo-Ladegerät und Brandschutztasche | sicher laden und lagern |
+| Jumperkabel Buchse–Buchse | Pi ↔ PWM-Board, dazu zwei Stück je Lecksensor |
+
+Fürs fertige ROV kommen dazu: drei weitere Thruster, Stromverteiler, Sicherung, Spannungswandler für den Pi und das wasserdichte Gehäuse. Lampen sind vorerst keine geplant.
+
+## Verkabelung
+
+Nur bei ausgeschaltetem Pi und abgezogenem Akku stecken. «Pin» meint die Nummer auf der Stiftleiste des Pi, nicht die GPIO-Nummer.
+
+**PWM-Board**
+
+| PWM-Board | Pi |
+|---|---|
+| VCC | Pin 1 (3,3 V) |
+| SDA | Pin 3 |
+| SCL | Pin 5 |
+| GND | Pin 6 |
+
+**Thruster:** Der kleine Stecker kommt auf Kanal 0 des PWM-Boards, weiss auf PWM und schwarz auf GND. Der dicke Stecker (XT60) kommt über den Adapter an den Akku. Im Aufbau «ROV» gilt: Kanal 0 = H1, 1 = H2, 2 = V1, 3 = V2.
+
+**Lecksensor:** Ein Fühler besteht aus zwei Jumperkabeln. Je ein Ende abschneiden, 1 cm blank machen und die blanken Enden mit 2 mm Abstand nebeneinander befestigen. Löten muss man nichts.
+
+| Fühler | Pins am Pi |
+|---|---|
+| vorne | 13 und 14 |
+| hinten (darf fehlen) | 18 und 20 |
 
 ## Netzwerk
 
@@ -104,14 +182,15 @@ pi/
       files.js                Galerie der Dateien auf dem Pi
       sounds/                 Hintergrundmusik (mit Gemini erstellt) und Töne für Auslöser
                               und Aufnahme (selbst erzeugt mit tools/make_sounds.py)
+      manifest.webmanifest, icon.png   damit die Seite als App auf den Homescreen kann
     tools/make_sounds.py    erzeugt die Töne rein rechnerisch, ohne fremde Tondateien
     tools/pwm_measure.py    misst das Motorsignal nach (Takt des PWM-Boards einmessen)
     tools/langsam_test.py   Tischtest: wie langsam läuft ein Thruster zuverlässig (Protokoll in ~/rov-tests/)
-      manifest.webmanifest, icon.png   damit die Seite als App auf den Homescreen kann
   mediamtx/mediamtx.yml   → /usr/local/etc/mediamtx.yml
   systemd/*.service       → /etc/systemd/system/ (Autostart der beiden Dienste)
   sudoers/                → /etc/sudoers.d/ (Ausschalten und Neustarten ohne Passwort)
 setup/install.sh          richtet einen frischen Pi ein
+tests/notfaelle/          spielt Notfälle ohne Pi und ohne Motor durch
 tools/pull-from-pi.sh     holt den aktuellen Stand vom Pi ins Repo
 ```
 
@@ -155,12 +234,44 @@ sudo reboot
 3. Gamecontroller in den Bluetooth-Einstellungen des iPad koppeln. Safari meldet ihn der Seite erst, wenn man auf der Seite einmal eine Taste drückt.
 4. Tipp: In Safari über Teilen → «Zum Home-Bildschirm» wird die Seite zu einer App im Vollbild.
 
+### 4. Ersten Thruster anschliessen
+
+Der Thruster muss beim Laufen ganz unter Wasser sein, zum Beispiel in einem grossen Topf. An der Luft überhitzt er.
+
+1. **Takt des PWM-Boards messen, bevor der Akku dran ist.** Der Taktgeber weicht je nach Exemplar ab. Beim ersten Versuch lief der Thruster deswegen beim Anschliessen von selbst los. Die Anleitung steht am Anfang von [`pwm_measure.py`](pi/rov/tools/pwm_measure.py), der gemessene Wert kommt als `OSC_HZ` in [`pca9685.py`](pi/rov/pca9685.py).
+2. Bedienseite öffnen und prüfen: Antrieb gesperrt, Aufbau «Tisch», Drosselung «Tisch», Leistung 25 %.
+3. Thruster ins Wasser legen und erst jetzt den Akku anschliessen. Der Motor muss stillstehen, sonst sofort wieder abziehen.
+4. △ eine Sekunde halten und den linken Stick vorsichtig bewegen.
+
+Wie langsam der Thruster zuverlässig dreht, misst [`langsam_test.py`](pi/rov/tools/langsam_test.py). Im Test waren es 40 µs über und 30 µs unter dem Stopp-Signal von 1500 µs. «Tiefe halten» richtet sich danach.
+
+### 5. Lecksensor einmessen
+
+1. Fühler trocken in die Luft halten und unter Einstellungen > Allgemein > Lecksensor auf «Einmessen» tippen. Das dauert 5 Sekunden. Ohne Einmessen gibt es keine Warnung bei Feuchtigkeit, nur den Alarm bei Wasser.
+2. Mit einem nassen Tuch und einem Glas Wasser testen. Oben muss bei «ROHR» zuerst «FEUCHT», dann «NASS» stehen.
+
+Ein ausgestecktes Kabel sieht für den Pi gleich aus wie ein trockener Fühler. Darum vor jedem Tauchgang kurz mit nassem Finger testen.
+
+## Software auf dem Pi aktualisieren
+
+Zuerst den Akku der Motoren abziehen. Dann das Repo wie in Schritt 2 auf den Pi kopieren und dort das Setup mit `--force` starten:
+
+```bash
+cd ~/tauchroboter-rov && ./setup/install.sh --force
+sudo reboot
+```
+
+Das überschreibt den Code in `~/rov` und die Dienste. Gemerkte Einstellungen, Fotos und Aufnahmen bleiben. Weil `OSC_HZ` im Code steht, muss dort im Repo der Wert des eigenen PWM-Boards eingetragen sein.
+
+Umgekehrt holt `tools/pull-from-pi.sh` Änderungen, die direkt auf dem Pi entstanden sind, ins Repo (auf dem Mac ausführen, braucht einen SSH-Eintrag `rov`). Vorsicht: Das Skript überschreibt und löscht in `pi/rov/`, was auf dem Pi anders ist oder fehlt. Neuen Code also zuerst auf den Pi bringen.
+
 ## Nützliche Befehle auf dem Pi
 
 ```bash
 journalctl -u rov -f                    # Ausgaben des Steuer-Servers live
 journalctl -u mediamtx -f               # Ausgaben des Video-Servers live
-sudo systemctl restart rov              # Steuer-Server neu starten
+sudo systemctl restart rov              # Steuer-Server neu starten (Motoren stoppen dabei)
+i2cdetect -y 1                          # PWM-Board suchen: «40» muss erscheinen
 sudo systemctl restart mediamtx         # Video-Server neu starten
 vcgencmd measure_temp                   # Temperatur des Pi
 ```
@@ -180,4 +291,4 @@ venv/bin/python tests/notfaelle/notfaelle.py       # Server, rund 90 Sekunden
 
 ## Nicht im Repo
 
-- **Laufzeitdaten** wie `settings.json` (zuletzt gewählte Videoauflösung), Fotos und Aufnahmen.
+- **Laufzeitdaten** wie `settings.json` (Videoauflösung, Richtung der Thruster, «Tiefe halten», Trockenwerte des Lecksensors), Fotos und Aufnahmen.
