@@ -27,7 +27,7 @@ const STEP = 1 / 240;             // Rechenschritt der Physik in Sekunden
 const FRAME_MS = 1000 / 30;       // 30 Bilder pro Sekunde wie die Kamera (schont Akku und Steuerung)
 const START = [0, -1.9, -6.5];    // Startplatz: vor dem Steg, 1.9 m tief
 const DOCK = [0, 0.62, -2.1];     // hier ist das Netzwerkkabel am Steg festgemacht
-const LEAD_G = 250;               // Blei vorne in der Wanne (Gramm), passend zum gezeichneten ROV
+const LEAD_G = 240;               // Blei vorne in der Wanne (Gramm), passend zum gezeichneten ROV
 const REVERSE_MAX_US = 350;       // rückwärts höchstens «See», wie in mixer.py
 
 // Ein gewöhnliches Script laden (nacheinander, denn sie bauen aufeinander auf)
