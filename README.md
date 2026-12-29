@@ -292,3 +292,7 @@ venv/bin/python tests/notfaelle/notfaelle.py       # Server, rund 90 Sekunden
 ## Nicht im Repo
 
 - **Laufzeitdaten** wie `settings.json` (Videoauflösung, Richtung der Thruster, «Tiefe halten», Trockenwerte des Lecksensors), Fotos und Aufnahmen.
+
+## Lizenz
+
+[MIT](LICENSE): Der Code darf frei verwendet und verändert werden, solange der Lizenztext mit dem Namen dabei bleibt. Die mitgelieferte Bibliothek three.js steht unter ihrer eigenen MIT-Lizenz.
